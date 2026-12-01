@@ -1,0 +1,3 @@
+# fetch.sh runs in bash on Windows too: keep LF line ends whatever core.autocrlf says.
+*.sh text eol=lf
+sources.txt text eol=lf

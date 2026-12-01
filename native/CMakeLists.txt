@@ -45,9 +45,21 @@ target_link_libraries(AuraCapture PRIVATE ole32 mmdevapi)
 add_executable(AuraRender render.cpp)
 target_link_libraries(AuraRender PRIVATE rnnoise)
 
+# Noise suppression benchmark (native/bench): a developer tool, never staged into native/bin.
+# dr_mp3 / dr_wav (public domain or MIT-0) decode the test material, pinned like RNNoise.
+FetchContent_Declare(dr_libs
+  GIT_REPOSITORY https://github.com/mackron/dr_libs.git
+  GIT_TAG 35b5c392cc15456736c440a68dbe073178bbffe0
+  SOURCE_SUBDIR headers-only) # no such folder: fetch the headers, do not build the library's own project
+FetchContent_MakeAvailable(dr_libs)
+add_executable(ns_bench ns_bench.cpp)
+target_include_directories(ns_bench PRIVATE ${dr_libs_SOURCE_DIR})
+target_compile_definitions(ns_bench PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(ns_bench PRIVATE rnnoise)
+
 # DeepFilterNet 3 (optional): pass -DAURA_DFN_LIB=<df.lib>, libDF built as a static library with the static C runtime.
 if(AURA_DFN_LIB)
-  foreach(target AuraAPO dsp_test AuraRender)
+  foreach(target AuraAPO dsp_test AuraRender ns_bench)
     target_compile_definitions(${target} PRIVATE AURA_HAVE_DFN)
     target_link_libraries(${target} PRIVATE ${AURA_DFN_LIB} ws2_32 userenv ntdll bcrypt advapi32 dbghelp synchronization)
   endforeach()

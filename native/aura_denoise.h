@@ -33,7 +33,7 @@ class Denoiser {
     if (!state_) return false;
     float silence[kFrame] = {}, scratch[kFrame];
     rnnoise_process_frame(state_, scratch, silence); // first call builds the FFT tables
-    for (int i = 0; i < kFrame; i++) in_[i] = out_[i] = 0;
+    for (int i = 0; i < kFrame; i++) in_[i] = dry_[i] = out_[i] = 0;
     fill_ = 0;
     hold_ = 0;
     gate_ = 1;
@@ -86,8 +86,11 @@ class Denoiser {
     const float target = hold_ > 0 ? 1.0f : gateFloor;
     for (int k = 0; k < kFrame; k++) {
       gate_ += (target - gate_) * (target > gate_ ? 0.02f : 0.0012f); // ~1 ms open, ~17 ms close
-      out_[k] = (in_[k] + (clean[k] / 32768.0f - in_[k]) * amount) * gate_;
+      // The model's output is one frame late, so it is blended with the previous input frame:
+      // blending with the current one would add two copies 10 ms apart (a comb filter).
+      out_[k] = (dry_[k] + (clean[k] / 32768.0f - dry_[k]) * amount) * gate_;
     }
+    for (int k = 0; k < kFrame; k++) dry_[k] = in_[k];
   }
 
   void release() {
@@ -97,6 +100,7 @@ class Denoiser {
 
   DenoiseState* state_ = nullptr;
   float in_[kFrame] = {};
+  float dry_[kFrame] = {}; // the previous input frame, in step with the model's output
   float out_[kFrame] = {};
   int fill_ = 0;
   int hold_ = 0;

@@ -5,3 +5,6 @@ native/bin/
 dist/
 third_party/ai/
 ai-demo/
+third_party/
+native/bench/data/
+native/bench/out/

@@ -1,0 +1,14 @@
+# Test material for ns_bench: <file> <sha256> <url>. Fetched by fetch.sh into native/bench/data/.
+# Licences and authors: README.md. Change a line here and the CI cache refreshes by itself.
+speech_ru_f.mp3 9a7726b7cb6e717365777a3b619d1507961bb374902b7d84dc2e942de5d023e3 https://archive.org/download/russianfairytales1_2007_librivox/russianfairytales1_04_afanasyev_128kb.mp3
+speech_ru_m.mp3 9a550530762c42b638db9a9bb13b79c9bb1b1bbef161fd673b070803577cc020 https://archive.org/download/chortova_kukla_2211_librivox/chortovakukla_03_gippius_128kb.mp3
+speech_en_m.mp3 7db6ccbbca93f8b84491a457c320ed625b5cce2ed5201243d186e87e43fcfc85 https://archive.org/download/thebet_1708_librivox/thebet_10_chekhov_128kb.mp3
+keyboard.mp3 c72aea6e089a572e3a466305523b3ad4ab96be437c42c1e51ac1c4254943e1b3 https://cdn.freesound.org/previews/546/546167_12206738-hq.mp3
+mouse.mp3 412f19dd92113bac33ec4a28235fbbbf0f029c2b19b744a719b74d4790bed91d https://cdn.freesound.org/previews/219/219318_3433807-hq.mp3
+fan.mp3 65e136f1ae843cb08dfc6213dedeb08e61f896b264045ee7e724352e37fe566b https://cdn.freesound.org/previews/432/432712_1143123-hq.mp3
+tv.mp3 5a986dfe32121b75c8dbd0e7e39d87114bb48f8d16ee546c334439babcefbd8a https://cdn.freesound.org/previews/873/873562_11995365-hq.mp3
+babble.mp3 27435e25177904b4b87cf6531039e4fcc44ff20c5a8cb7d7791be9e8d6e75b25 https://cdn.freesound.org/previews/171/171821_1972125-hq.mp3
+dogs.mp3 def47d0e71308b924575fb22d002e25c62c087a09fac627d49b9c5c1accd043f https://cdn.freesound.org/previews/337/337101_3474310-hq.mp3
+kids.mp3 cd2cf5eb52e1068a5797e5669aa6671040a77d258916572781dbd33b2553d526 https://cdn.freesound.org/previews/371/371377_3221239-hq.mp3
+street.mp3 597b612571183b19587923ab8705173f8e9897b492da941a8374db354c93839c https://cdn.freesound.org/previews/322/322231_2978883-hq.mp3
+dnsmos_sig_bak_ovr.onnx 269fbebdb513aa23cddfbb593542ecc540284a91849ac50516870e1ac78f6edd https://raw.githubusercontent.com/microsoft/DNS-Challenge/785ab12275d5cf9341c5e946b0eee9f8825ece3b/DNSMOS/DNSMOS/sig_bak_ovr.onnx

@@ -72,3 +72,34 @@ jobs:
         run: |
           ls -la dist/win-unpacked/Aura.exe dist/win-unpacked/resources dist/win-unpacked/resources/native
           npx asar list dist/win-unpacked/resources/app.asar | grep -v node_modules
+
+      # Noise suppression bench (native/bench/README.md). Last, so a regression it reports never
+      # holds back the build artifacts above; the job still fails on it.
+      - uses: actions/cache@v4
+        with:
+          path: native/bench/data
+          key: ns-bench-data-${{ hashFiles('native/bench/sources.txt') }}
+      - name: Fetch bench material
+        shell: bash
+        run: bash native/bench/fetch.sh
+      - name: Noise suppression bench
+        shell: bash
+        run: |
+          set +e
+          native/build/Release/ns_bench.exe --model third_party/dfn/models/DeepFilterNet3_onnx.tar.gz --baseline native/bench/baseline.json
+          status=$?
+          [ -f native/bench/out/results.md ] && cat native/bench/out/results.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - name: Perceptual score (DNSMOS)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          node native/bench/dnsmos.js native/bench/data/dnsmos_sig_bak_ovr.onnx native/bench/out/wav native/bench/out/dnsmos.md
+          { echo; cat native/bench/out/dnsmos.md; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ns-bench
+          path: native/bench/out/
+          if-no-files-found: warn
