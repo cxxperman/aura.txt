@@ -3,6 +3,9 @@ const { execFile, spawn } = require('child_process');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
+// Dev only: --record=<folder> [--scene=<name>] draws short scenes into PNG frames for the README (scripts/record/,
+// not packaged). Nothing below runs then: no lock, tray, hub, hotkeys, module, registry or network.
+if (!app.isPackaged && process.argv.some((a) => a.startsWith('--record'))) return void require('./scripts/record/main.js');
 const { Family, TrayGate, accelOk, hotkeyPlan, auraKeys, auraTray } = require('./family'); // aura.txt в семье dev.txt: kit.txt, hub/PROTOCOL.md, «Семья»
 
 // Dev-only flags: --shot=<png> saves a screenshot and quits, --test runs the DSP self-check.
