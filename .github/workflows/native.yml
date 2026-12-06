@@ -39,6 +39,8 @@ jobs:
         run: cmake --build native/build --config Release
       - name: Test the voice chain
         run: native/build/Release/dsp_test.exe third_party/dfn/models/DeepFilterNet3_onnx.tar.gz
+      - name: Test the effect-slot planner
+        run: native/build/Release/fx_test.exe
       - name: Stage native binaries
         shell: bash
         run: |

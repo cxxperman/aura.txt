@@ -3,16 +3,21 @@
 //   AuraSetup install [--device {endpoint-guid}] [--unprotect]
 //   AuraSetup uninstall
 //   AuraSetup protect      (undo --unprotect, keep the module)
+//   AuraSetup plan [--device {endpoint-guid} | --all]   (dry run: prints the slot and the exact
+//                          registry changes, changes nothing, writes no log)
 //
 // Needs administrator rights (the manifest asks for them). Everything it does is written
 // to %ProgramData%\Aura\setup.log so the Aura window can show the outcome.
 
 #include "aura_shared.h"
+#include "fx_plan.h"
 
 #include <mmdeviceapi.h>
 #include <audioenginebaseapo.h>
 #include <sddl.h>
 
+#include <fcntl.h>
+#include <io.h>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -24,9 +29,8 @@ const wchar_t kApoRoot[] = L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObje
 const wchar_t kClsidRoot[] = L"SOFTWARE\\Classes\\CLSID\\";
 const wchar_t kAuraKey[] = L"SOFTWARE\\Aura";
 const wchar_t kAudioKey[] = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Audio";
-// Legacy "post-mix" effect slot — the one Clownfish uses on capture devices.
+// Legacy "post-mix" effect slot — where installs before fx_plan.h always put Aura (and Clownfish puts itself).
 const wchar_t kFxSlot[] = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},2";
-const wchar_t kFxDisable[] = L"{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5";
 
 std::vector<std::wstring> gLog;
 
@@ -170,8 +174,123 @@ bool makeDataDir() {
   return ok;
 }
 
+// ───── What the install changed in a microphone's FxProperties ─────
+// HKLM\SOFTWARE\Aura\Fx: Device, Slot, Touched (the value names), KeyCreated; subkeys Before and
+// After hold those values exactly as they were (Before: absent = the value did not exist).
+
+const wchar_t kFxRecord[] = L"SOFTWARE\\Aura\\Fx";
+
+bool putValue(HKEY key, const std::wstring& name, const aura::fx::Value& v) {
+  return RegSetValueExW(key, name.c_str(), 0, v.type, v.bytes.empty() ? nullptr : v.bytes.data(), DWORD(v.bytes.size())) == ERROR_SUCCESS;
+}
+
+bool applyChanges(HKEY fx, const std::vector<aura::fx::Change>& changes) {
+  bool ok = true;
+  for (const auto& c : changes) {
+    if (c.remove) {
+      const LSTATUS r = RegDeleteValueW(fx, c.name.c_str());
+      ok &= r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
+    } else {
+      ok &= putValue(fx, c.name, c.value);
+    }
+  }
+  return ok;
+}
+
+std::wstring describe(const aura::fx::Change& c) {
+  return c.remove ? L"delete " + c.name : L"set " + c.name + L" = " + aura::fx::text(c.value);
+}
+
+bool saveRecord(const std::wstring& guid, const aura::fx::Plan& plan, bool keyCreated) {
+  RegDeleteTreeW(HKEY_LOCAL_MACHINE, kFxRecord);
+  HKEY rec = openKey(kFxRecord, true);
+  HKEY before = openKey(std::wstring(kFxRecord) + L"\\Before", true);
+  HKEY after = openKey(std::wstring(kFxRecord) + L"\\After", true);
+  bool ok = rec && before && after;
+  if (ok) {
+    std::vector<std::wstring> touched;
+    for (const auto& [name, r] : aura::fx::recordsFor(plan)) {
+      touched.push_back(name);
+      if (r.hadBefore) ok &= putValue(before, name, r.before);
+      if (r.hadAfter) ok &= putValue(after, name, r.after);
+    }
+    ok &= putValue(rec, L"Touched", aura::fx::multi(touched));
+    ok &= setString(rec, L"Device", guid);
+    ok &= setString(rec, L"Slot", plan.slot);
+    ok &= setDword(rec, L"KeyCreated", keyCreated ? 1 : 0);
+  }
+  for (HKEY k : {rec, before, after}) if (k) RegCloseKey(k);
+  return ok;
+}
+
+// The record for this microphone, if the install that is in place made one.
+bool loadRecord(const std::wstring& guid, aura::fx::Records& out, bool& keyCreated, std::wstring& slot) {
+  HKEY rec = openKey(kFxRecord, false);
+  if (!rec) return false;
+  std::wstring device;
+  aura::fx::State top = aura::fx::readValues(rec);
+  const bool mine = getString(rec, L"Device", device) && _wcsicmp(device.c_str(), guid.c_str()) == 0;
+  RegCloseKey(rec);
+  if (!mine) return false;
+  DWORD created = 0;
+  if (auto it = top.find(L"KeyCreated"); it != top.end() && it->second.bytes.size() == 4) memcpy(&created, it->second.bytes.data(), 4);
+  keyCreated = created != 0;
+  if (auto it = top.find(L"Slot"); it != top.end()) {
+    const auto list = aura::fx::items(it->second);
+    if (!list.empty()) slot = list[0];
+  }
+  aura::fx::State before, after;
+  if (HKEY k = openKey(std::wstring(kFxRecord) + L"\\Before", false)) {
+    before = aura::fx::readValues(k);
+    RegCloseKey(k);
+  }
+  if (HKEY k = openKey(std::wstring(kFxRecord) + L"\\After", false)) {
+    after = aura::fx::readValues(k);
+    RegCloseKey(k);
+  }
+  auto touched = top.find(L"Touched");
+  if (touched == top.end()) return false;
+  for (const auto& name : aura::fx::items(touched->second)) {
+    aura::fx::Record r;
+    if (auto b = before.find(name); b != before.end()) r.hadBefore = true, r.before = b->second;
+    if (auto a = after.find(name); a != after.end()) r.hadAfter = true, r.after = a->second;
+    out[name] = r;
+  }
+  return true;
+}
+
 // Take Aura out of one microphone's effect slot, putting back whatever was there before.
 void detach(const std::wstring& guid) {
+  aura::fx::Records records;
+  bool keyCreated = false;
+  std::wstring slot;
+  if (loadRecord(guid, records, keyCreated, slot)) {
+    const std::wstring path = kCaptureRoot + guid + L"\\FxProperties";
+    HKEY fx = openKey(path, false);
+    if (fx) {
+      aura::fx::State now = aura::fx::readValues(fx);
+      auto changes = aura::fx::planRestore(now, records);
+      now = aura::fx::applied(now, changes);
+      // A trace of Aura the record does not know about (an older install) goes too.
+      if (!aura::fx::whereIsAura(now).empty()) {
+        const auto extra = aura::fx::diff(now, aura::fx::withoutAura(now));
+        changes.insert(changes.end(), extra.begin(), extra.end());
+      }
+      const bool ok = applyChanges(fx, changes);
+      for (const auto& c : changes) say(L"fx=restore " + describe(c));
+      DWORD values = 0, subkeys = 0;
+      RegQueryInfoKeyW(fx, nullptr, nullptr, nullptr, &subkeys, nullptr, nullptr, &values, nullptr, nullptr, nullptr, nullptr);
+      RegCloseKey(fx);
+      if (keyCreated && values == 0 && subkeys == 0) RegDeleteKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), KEY_WOW64_64KEY, 0);
+      if (!ok) say(L"Не все значения удалось вернуть — проверьте эффекты микрофона в параметрах звука Windows.");
+      say(L"Модуль снят с микрофона: " + deviceName(guid));
+    }
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, kFxRecord);
+    return;
+  }
+
+  // An install made before the record existed: Aura sat in the post-mix slot, the slot's
+  // previous effect was kept in PreviousEffect.
   HKEY fx = openKey(kCaptureRoot + guid + L"\\FxProperties", false);
   if (!fx) return;
   std::wstring current;
@@ -179,10 +298,14 @@ void detach(const std::wstring& guid) {
     std::wstring previous;
     HKEY aura = openKey(kAuraKey, false);
     const bool hadPrevious = aura && getString(aura, L"PreviousEffect", previous) && !previous.empty();
-    if (aura) RegCloseKey(aura);
     if (hadPrevious) setString(fx, kFxSlot, previous);
     else RegDeleteValueW(fx, kFxSlot);
+    say(L"fx=restore (old install) " + std::wstring(kFxSlot) + (hadPrevious ? L" = " + previous : L" deleted"));
     say(L"Модуль снят с микрофона: " + deviceName(guid));
+    if (aura) {
+      RegDeleteValueW(aura, L"PreviousEffect");
+      RegCloseKey(aura);
+    }
   }
   RegCloseKey(fx);
 }
@@ -237,10 +360,11 @@ int install(std::wstring guid, bool unprotect) {
     return 1;
   }
 
-  // If Aura already sits on another microphone, move it rather than stack it.
+  // Whatever microphone Aura sits on now (this one included) gets its own effects back first,
+  // so moving, upgrading and installing twice all start from the clean state.
   HKEY aura = openKey(kAuraKey, true);
   std::wstring oldGuid;
-  if (aura && getString(aura, L"Device", oldGuid) && _wcsicmp(oldGuid.c_str(), guid.c_str()) != 0) detach(oldGuid);
+  if (aura && getString(aura, L"Device", oldGuid) && !oldGuid.empty()) detach(oldGuid);
 
   audioService(false); // releases the DLL if an older copy is loaded
   CreateDirectoryW(dir.c_str(), nullptr);
@@ -287,16 +411,24 @@ int install(std::wstring guid, bool unprotect) {
     RegCloseKey(k);
   } else ok = false;
 
-  // 3. The microphone's effect slot.
-  if (HKEY fx = openKey(kCaptureRoot + guid + L"\\FxProperties", true)) {
-    std::wstring previous;
-    const bool had = getString(fx, kFxSlot, previous) && _wcsicmp(previous.c_str(), clsid.c_str()) != 0 &&
-                     previous != L"{00000000-0000-0000-0000-000000000000}";
-    if (aura && _wcsicmp(oldGuid.c_str(), guid.c_str()) != 0) setString(aura, L"PreviousEffect", had ? previous : L"");
-    ok &= setString(fx, kFxSlot, clsid);
-    setDword(fx, kFxDisable, 0); // "audio enhancements" must stay on for the slot to run
+  // 3. The microphone's effect slot: the one Windows actually uses on this microphone (fx_plan.h).
+  bool fxExisted = false;
+  const aura::fx::State fxNow = aura::fx::readFx(guid, &fxExisted);
+  const aura::fx::Plan plan = aura::fx::planInstall(fxNow, aura::fx::windowsBuild());
+  say(L"slot=" + (plan.ok ? plan.slot : std::wstring(L"none")));
+  say(L"fx=" + plan.reason);
+  if (!plan.ok) {
+    say(L"У этого микрофона все места для эффектов заняты драйвером, а Windows слишком старая, чтобы поставить aura.txt рядом. Обновите Windows 10 до версии 1803 или новее.");
+    ok = false;
+  } else if (!saveRecord(guid, plan, !fxExisted)) { // the record first: an interrupted install can still be undone
+    say(L"fx=could not save the record of changes");
+    ok = false;
+  } else if (HKEY fx = openKey(kCaptureRoot + guid + L"\\FxProperties", true)) {
+    for (const auto& c : plan.changes) say(L"fx=" + describe(c));
+    ok &= applyChanges(fx, plan.changes);
     RegCloseKey(fx);
-    if (had) say(L"В слоте эффектов уже стоял другой модуль (" + previous + L") — он сохранён и вернётся при удалении Aura.");
+    if (!plan.replaced.empty()) say(L"В слоте эффектов уже стоял другой модуль (" + plan.replaced + L") — он сохранён и вернётся при удалении Aura.");
+    else if (plan.slot != L"legacy-gfx") say(L"У микрофона есть свои эффекты от производителя — они остаются и работают вместе с aura.txt.");
   } else ok = false;
 
   if (aura) {
@@ -364,19 +496,44 @@ int uninstall() {
   return 0;
 }
 
+// Dry run: no privileges, no log, nothing written.
+int plan(const std::wstring& guid, bool all) {
+  _setmode(_fileno(stdout), _O_U8TEXT);
+  const DWORD build = aura::fx::windowsBuild();
+  std::vector<std::wstring> targets;
+  if (all) targets = aura::fx::captureEndpoints();
+  else targets.push_back(guid.empty() ? defaultCaptureGuid() : guid);
+  wprintf(L"Windows build %lu (composite effect lists: %ls)\n\n", build, build >= aura::fx::kCompositeBuild ? L"yes" : L"no");
+  for (const auto& g : targets) {
+    if (g.empty()) {
+      wprintf(L"No default microphone.\n");
+      return 1;
+    }
+    wprintf(L"%ls\n", aura::fx::dryRun(g, build).c_str());
+  }
+  return 0;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
   std::wstring command = argc > 1 ? argv[1] : L"";
   std::wstring guid;
-  bool unprotect = false;
+  bool unprotect = false, all = false;
   for (int i = 2; i < argc; i++) {
     const std::wstring arg = argv[i];
     if (arg == L"--device" && i + 1 < argc) guid = argv[++i];
     else if (arg == L"--unprotect") unprotect = true;
+    else if (arg == L"--all") all = true;
+    else if (arg.size() == 38 && arg.front() == L'{' && arg.back() == L'}') guid = arg; // AuraSetup plan {guid}
   }
 
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  if (command == L"plan" || command == L"--plan") { // before anything that writes
+    const int code = plan(guid, all);
+    CoUninitialize();
+    return code;
+  }
   makeDataDir();
   int code = 2;
   if (!enablePrivilege(SE_BACKUP_NAME) || !enablePrivilege(SE_RESTORE_NAME)) {
@@ -388,7 +545,7 @@ int wmain(int argc, wchar_t** argv) {
   } else if (command == L"protect") {
     code = protect();
   } else {
-    say(L"Использование: AuraSetup install [--device {guid}] [--unprotect] | AuraSetup uninstall");
+    say(L"Использование: AuraSetup install [--device {guid}] [--unprotect] | AuraSetup uninstall | AuraSetup plan [--device {guid} | --all]");
   }
   flushLog(code == 0);
   CoUninitialize();

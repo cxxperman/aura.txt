@@ -34,6 +34,10 @@ add_executable(AuraSetup setup.cpp)
 target_link_libraries(AuraSetup PRIVATE ole32 advapi32)
 target_link_options(AuraSetup PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
 
+# Checks of the effect-slot planner the installer uses; `fx_test --plan --all` is a read-only dry run.
+add_executable(fx_test fx_test.cpp)
+target_link_libraries(fx_test PRIVATE advapi32)
+
 add_executable(dsp_test dsp_test.cpp)
 target_link_libraries(dsp_test PRIVATE rnnoise)
 

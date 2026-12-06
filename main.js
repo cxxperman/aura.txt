@@ -1342,14 +1342,25 @@ ipcMain.handle('system:levels', () => {
 
 // Windows and driver updates can wipe a microphone's effect slot. The DLL is then still on disk
 // but nothing runs it; notice that, so the window can offer to attach it again.
+// The installer picks the slot per microphone (native/fx_plan.h), so any FxProperties value may hold it.
 let attached = null; // unknown until the first check
+let misplaced = false; // an older install sits in the legacy slot of a microphone whose driver uses the modern ones: Windows skips it
+let ghub = false; // Logitech G HUB is running (it manages its headsets' microphone effects)
 function checkAttached() {
-  const reg = (args) => new Promise((resolve) => execFile('reg.exe', ['query', ...args], { windowsHide: true }, (err, out) => resolve(err ? '' : out)));
+  const run = (exe, args) => new Promise((resolve) => execFile(exe, args, { windowsHide: true }, (err, out) => resolve(err ? '' : out)));
+  const reg = (args) => run('reg.exe', ['query', ...args]);
+  run('tasklist.exe', ['/FI', 'IMAGENAME eq lghub*', '/FO', 'CSV', '/NH']).then((out) => (ghub = /"lghub/i.test(out)));
   return reg(['HKLM\\SOFTWARE\\Aura', '/v', 'Device', '/reg:64']).then(async (out) => {
     const guid = /\{[0-9a-fA-F-]{36}\}/.exec(out)?.[0];
-    if (!guid) return (attached = null);
-    const slot = await reg([`HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Capture\\${guid}\\FxProperties`, '/v', '{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},2', '/reg:64']);
-    attached = /7C1D5A62-3F0E-4B7A-9E2B-A0D3C4F51E88/i.test(slot);
+    if (!guid) return (attached = null), (misplaced = false);
+    const fx = await reg([`HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Capture\\${guid}\\FxProperties`, '/reg:64']);
+    const values = {};
+    for (const m of fx.matchAll(/^\s+(\{[0-9a-fA-F-]{36}\},\d+)\s+REG_\w+\s*(.*)$/gm)) values[m[1].toLowerCase()] = m[2];
+    const aura = /7C1D5A62-3F0E-4B7A-9E2B-A0D3C4F51E88/i;
+    const effect = (n) => values[`{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},${n}`] || '';
+    attached = Object.values(values).some((v) => aura.test(v));
+    const modern = [5, 6, 7, 13, 14, 15].some((n) => /\{(?!0{8}-)[0-9a-fA-F-]{36}\}/.test(effect(n)));
+    misplaced = attached && aura.test(effect(2)) && modern;
   });
 }
 
@@ -1442,6 +1453,8 @@ ipcMain.handle('system:status', () => {
     alive: false,
   };
   status.detached = status.installed && attached === false;
+  status.misplaced = status.installed && !status.detached && misplaced;
+  status.ghub = ghub;
   status.outdated = status.installed && moduleOutdated();
   try {
     // The module rewrites status.txt once a second while Windows is running it.
@@ -1478,7 +1491,8 @@ ipcMain.handle('system:setup', (_e, action, unprotect, device) => {
       try { lines = fs.readFileSync(log, 'utf8').split(/\r?\n/).filter(Boolean); } catch {}
       const ok = lines[0] === 'result=ok';
       checkAttached();
-      resolve({ ok, cancelled: !!err && !lines.length, lines: lines.slice(1).filter((l) => !l.startsWith('device=')) });
+      // device=, slot=, fx= lines are for the log, not for the window
+      resolve({ ok, cancelled: !!err && !lines.length, lines: lines.slice(1).filter((l) => !/^(device|slot|fx)=/.test(l)) });
     });
   });
 });
