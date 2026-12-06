@@ -67,7 +67,34 @@ struct Params {
   float micF[kMicBands] = {};
   float micG[kMicBands] = {};
   float micQ[kMicBands] = {};
+
+  // Applied on top of the preset and the equalizer, never instead of them. All neutral at their defaults.
+  float enhance = 0;      // 0..1 "Улучшить голос": warmer, denser, smoother; a brighter "smile" above 0.7
+  float selfHear = 0;     // 1 = "Привычный голос": the lift bone conduction gives one's own voice
+  float humHz = 50;       // mains frequency for the hum filter: 50 or 60
 };
+
+// What "Улучшить голос" does at amount e (0..1). The twin of enhanceShape() in app/engine.js.
+// No pitch shift: the natural shifter would add 25-36 ms of delay even for a fraction of a semitone,
+// so "lower" comes from the tone (body up, box and harshness down) and "denser" from the compressor.
+// The de-esser is left alone: raised, it ate exactly the top the "smile" adds. Whatever the tone and the
+// firmer compressor do to the level is given back by the chain's loudness match, so the slider is
+// heard as a change of sound, not of volume.
+struct EnhanceShape {
+  float bodyDb, mudDb, harshDb, airDb, density;
+  static EnhanceShape of(float e) {
+    e = std::clamp(e, 0.0f, 1.0f);
+    const float smile = std::clamp((e - 0.7f) / 0.3f, 0.0f, 1.0f);
+    const float t = std::pow(e, 0.75f); // front-loaded: 30 is already heard (0.41 of the full curve), 60 is 0.68
+    // body 130 Hz (Q 1), box 450 Hz (Q 1.4), harshness 3.5 kHz (Q 1.4), air: high shelf 8 kHz
+    return {6.0f * t, -4.5f * t, -5.0f * t, 1.5f * t + 4.5f * smile, 0.35f * e};
+  }
+};
+// "Привычный голос": one's own voice reaches the inner ear through the skull as well as through
+// the air, and that path carries the lows and low mids far better than the top (Pörschmann 2000;
+// Reinfeldt et al. 2010). Kept subtle: about +3.5 dB around 200-400 Hz, -2.5 dB of upper presence.
+constexpr float kSelfLowHz = 250, kSelfLowDb = 3.0f, kSelfBodyHz = 450, kSelfBodyQ = 0.8f, kSelfBodyDb = 2.5f,
+                kSelfTopHz = 3000, kSelfTopQ = 0.9f, kSelfTopDb = -2.5f;
 
 inline float dbToGain(float db) { return std::pow(10.0f, db / 20.0f); }
 inline float dbToGainFast(float db) { return std::exp(db * 0.115129255f); }
@@ -621,7 +648,17 @@ class Chain {
     exLp_.lowpass(sr_, 7000, 0.707f);
     deEss_.prepare(sr_);
     exOut_.highpass(sr_, 3000, 0.707f);
-    for (int i = 0; i < 3; i++) { hum_[i] = Biquad(); hum_[i].notch(sr_, 50.0f * float(i + 1), 18.0f); }
+    for (int i = 0; i < 3; i++) hum_[i] = Biquad(); // tuned to the mains frequency in setParams
+    for (auto& b : enh_) b = Biquad();
+    for (auto& b : self_) b = Biquad();
+    enhOn_ = selfOn_ = matchOn_ = false;
+    for (auto& k : matchK_) {
+      k[0] = Biquad(); k[0].highshelf(sr_, 1682.0f, 4.0f); // K-weighting: the match is by loudness, not by raw power
+      k[1] = Biquad(); k[1].highpass(sr_, 38.0f, 0.5f);
+    }
+    matchA_ = onePole(1.2f, sr_);
+    matchGA_ = onePole(0.3f, sr_);
+    matchEnvRel_ = std::exp(-1.0f / (0.05f * sr_));
     // Three bands, split by 4th-order Linkwitz-Riley crossovers (two Butterworth sections each).
     for (int i = 0; i < 2; i++) {
       xLoLp_[i] = Biquad(); xLoLp_[i].lowpass(sr_, 200, 0.707f);
@@ -699,10 +736,48 @@ class Chain {
     pres_.peaking(sr_, 3600, 0.9f, p.clarity * 6.0f);
     air_.highshelf(sr_, 10500, p.air * 9.0f);
     exT_ = p.excite >= 0.0f ? p.excite * 0.34f : p.clarity * 0.22f + p.air * 0.12f;
-    thrDb_ = -14.0f - 20.0f * p.density; // voice practice: 2:1 … 4:1, a few dB of reduction, not a brick wall
-    ratio_ = 1.8f + 2.4f * p.density;
+    // Mains hum: 50 Hz (Europe, Russia) or 60 Hz (the Americas, part of Asia) and its first two harmonics.
+    const float humHz = p.humHz > 55.0f ? 60.0f : 50.0f;
+    for (int i = 0; i < 3; i++) hum_[i].notch(sr_, humHz * float(i + 1), 18.0f);
+    // "Улучшить голос": tone behind the compressor (boosts after the dynamics, as the user's own bands),
+    // plus a firmer compressor. Zero skips all of it: exactly no change.
+    const EnhanceShape enh = EnhanceShape::of(p.enhance);
+    const bool enhOn = p.enhance > 0.0f;
+    if (enhOn && !enhOn_) for (auto& b : enh_) b.reset();
+    enhOn_ = enhOn;
+    if (enhOn_) {
+      enh_[0].peaking(sr_, 130, 1.0f, enh.bodyDb);
+      enh_[1].peaking(sr_, 450, 1.4f, enh.mudDb);
+      enh_[2].peaking(sr_, 3500, 1.4f, enh.harshDb);
+      enh_[3].highshelf(sr_, 8000, enh.airDb);
+    }
+    const bool selfOn = p.selfHear > 0.5f;
+    if (selfOn && !selfOn_) {
+      for (auto& b : self_) b.reset();
+      self_[0].lowshelf(sr_, kSelfLowHz, kSelfLowDb);
+      self_[1].peaking(sr_, kSelfBodyHz, kSelfBodyQ, kSelfBodyDb);
+      self_[2].peaking(sr_, kSelfTopHz, kSelfTopQ, kSelfTopDb);
+    }
+    selfOn_ = selfOn;
+    // Loudness match: with either of the two on, the level is held where it would be with both off.
+    const bool match = enhOn_ || selfOn_;
+    if (match && !matchOn_) {
+      for (auto& k : matchK_) for (auto& b : k) b.reset();
+      matchRef_ = matchOut_ = 1e-9f;
+      matchEnv_ = 0;
+      matchG_ = 1;
+      compDbBase_ = compDb_;
+    }
+    matchOn_ = match;
+    const float density = std::clamp(p.density + (1.0f - p.density) * enh.density, 0.0f, 1.0f);
+    thrDb_ = -14.0f - 20.0f * density; // voice practice: 2:1 … 4:1, a few dB of reduction, not a brick wall
+    ratio_ = 1.8f + 2.4f * density;
     // Give back part of what the compressor takes, so "density" thickens rather than just gets louder.
     makeupT_ = dbToGain(0.3f * -thrDb_ * (1.0f - 1.0f / ratio_));
+    // The compressor as it would be without "Улучшить голос": the loudness match aims at its level.
+    thrBase_ = -14.0f - 20.0f * p.density;
+    ratioBase_ = 1.8f + 2.4f * p.density;
+    makeupBase_ = dbToGain(0.3f * -thrBase_ * (1.0f - 1.0f / ratioBase_));
     widthT_ = p.width * 0.55f;
     revT_ = std::min(p.space + p.fxSpace, 1.6f) * 4.5f;
     gateThr_ = p.clean > 0.01f ? dbToGain(-65.0f + p.clean * 40.0f) : 1e-5f;
@@ -800,13 +875,44 @@ class Chain {
       if (2 * over > knee) target = slope * over;
       else if (2 * over > -knee) target = slope * (over + knee / 2) * (over + knee / 2) / (2 * knee);
       compDb_ += (target - compDb_) * (target < compDb_ ? compAtt_ : compRel_);
+      // The same compressor at the density the user set, for the loudness match: same detector, base curve.
+      float baseGain = 1.0f;
+      if (matchOn_) {
+        const float overB = over + thrDb_ - thrBase_, slopeB = 1.0f / ratioBase_ - 1.0f;
+        float tB = 0;
+        if (2 * overB > knee) tB = slopeB * overB;
+        else if (2 * overB > -knee) tB = slopeB * (overB + knee / 2) * (overB + knee / 2) / (2 * knee);
+        compDbBase_ += (tB - compDbBase_) * (tB < compDbBase_ ? compAtt_ : compRel_);
+        baseGain = dbToGain(compDbBase_ - compDb_) * makeupBase_ / makeup_;
+      }
       x *= dbToGain(compDb_) * makeup_;
       // Exciter: harmonics from the top of the voice, taken before the tonal boosts (so boosted hiss
       // and sibilance are not multiplied) and from 3-7 kHz only (so their overtones stay below Nyquist).
       const float harmonics = exOut_.process(std::tanh(exLp_.process(exIn_.process(x)) * 6.0f)) * exG_;
       for (int i = 6; i < Params::kMicBands; i++) if (micPost_[i]) x = mic_[i].process(x); // tonal boosts
+      float voiced = deEss_.process(x + harmonics, deess);
+      // "Улучшить голос" and self-hearing come after the de-esser: in front of it, the de-esser (which
+      // listens to how much of the voice is top) took back the softened harshness and the added air.
+      if (matchOn_) {
+        // What would leave here with both off (the base compressor's gain instead of the firmer one)…
+        const float ref = voiced * baseGain;
+        if (enhOn_) voiced = enh_[3].process(enh_[2].process(enh_[1].process(enh_[0].process(voiced))));
+        if (selfOn_) voiced = self_[2].process(self_[1].process(self_[0].process(voiced)));
+        // …and what does: both heard as loudness meters hear (K-weighted), averaged over ~1 s of sound,
+        // and the difference given back. Slow, so the dynamics and the tone stay; only the level is kept.
+        const float kr = matchK_[0][1].process(matchK_[0][0].process(ref));
+        const float ky = matchK_[1][1].process(matchK_[1][0].process(voiced));
+        matchEnv_ = std::max(std::fabs(kr), matchEnv_ * matchEnvRel_);
+        if (matchEnv_ > 0.003f) { // above -50 dBFS: the voice, not the pauses
+          matchRef_ += (kr * kr - matchRef_) * matchA_;
+          matchOut_ += (ky * ky - matchOut_) * matchA_;
+        }
+        const float want = std::clamp(std::sqrt(matchRef_ / matchOut_), 0.35f, 2.0f);
+        matchG_ += (want - matchG_) * matchGA_;
+        voiced *= matchG_;
+      }
 
-      const float t = fx_.process(deEss_.process(x + harmonics, deess));
+      const float t = fx_.process(voiced);
 
       // Doubler: two slowly drifting taps panned apart.
       delay_[size_t(delayPos_)] = t;
@@ -882,6 +988,10 @@ class Chain {
   bool hasParams_ = false;
   Biquad hpf_, mud_, low_, pres_, air_, exIn_, exOut_, revHp_, revLp_;
   Biquad mic_[Params::kMicBands];
+  Biquad enh_[4], self_[3], matchK_[2][2];
+  bool enhOn_ = false, selfOn_ = false, matchOn_ = false;
+  float thrBase_ = -25, ratioBase_ = 3.1f, makeupBase_ = 1, compDbBase_ = 0;
+  float matchRef_ = 1e-9f, matchOut_ = 1e-9f, matchEnv_ = 0, matchG_ = 1, matchA_ = 0, matchGA_ = 0, matchEnvRel_ = 0;
   Biquad hum_[3], xLoLp_[2], xLoHp_[2], xHiLp_[2], xHiHp_[2], kShelf_[2], kHigh_[2], satLp_, satHp_, satTop_;
   float mbEnv_[3] = {}, mbG_[3] = {1, 1, 1}, mbAtt_[3] = {}, mbRel_[3] = {}, mbAmt_ = 0, satAmt_ = 0;
   float loudMs_[2] = {}, loudG_ = 1, loudCoef_ = 0;

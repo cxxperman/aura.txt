@@ -99,6 +99,9 @@ inline Settings parseSettings(const char* text, Settings s = Settings()) {
     else if (key == "multiband") s.params.multiband = clamp(v / 100, 0, 1);
     else if (key == "sat") s.params.satLow = clamp(v / 100, 0, 1);
     else if (key == "dehum") s.params.dehum = v > 0.5 ? 1.0f : 0.0f;
+    else if (key == "humhz") s.params.humHz = v > 55 ? 60.0f : 50.0f;
+    else if (key == "enhance") s.params.enhance = clamp(v / 100, 0, 1);
+    else if (key == "selfhear") s.params.selfHear = v > 0.5 ? 1.0f : 0.0f;
     else if (key == "loud") s.params.loudTarget = v < -0.5 ? clamp(v, -30, -8) : 0.0f;
     else if (key == "excite") s.params.excite = clamp(v / 100, 0, 1);
     else if (key == "warmth") s.params.warmth = clamp(v / 100, 0, 1);

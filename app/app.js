@@ -109,7 +109,11 @@ const DEFAULTS = {
   eq: { ...PRESETS.studio.eq }, // frequency equalizer: band id → dB
   eqTab: 'simple', // which bank the equalizer shows: 'simple' (bass and treble), 'freq' or 'tone' (processing)
   loud: 0, // output loudness to hold, LUFS; 0 = leave it
-  dehum: false, // notch out 50 Hz mains hum
+  dehum: false, // notch out mains hum
+  humHz: 50, // the mains frequency: 50 (Russia, Europe) or 60 (the Americas, part of Asia)
+  enhance: 0, // «Улучшить голос», 0..100: on top of the preset and the bands, never instead of them
+  selfHear: false, // «Привычный голос»: the voice as its owner hears it from inside
+  coachOff: {}, // microphone hints switched off for good: id → true
   autoUpdate: true, // ask GitHub for a newer release at start
   party: false, // the party section, off until switched on in Settings
   partyUrl: '', // the last site opened in the party window (the hub's party.site opens it again)
@@ -169,7 +173,10 @@ function loadState() {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY));
     const g = { ...DEFAULTS.g, ...saved?.g };
     if (saved?.ns === true && !saved.g) g.ns = 60; // older builds had an on/off switch
-    const merged = { ...DEFAULTS, ...saved, eq: { ...(saved?.eq || DEFAULTS.eq) }, g, v: { ...DEFAULTS.v, ...saved?.v }, hotkeys: { ...DEFAULTS.hotkeys, ...saved?.hotkeys }, fxCustom: { ...DEFAULTS.fxCustom, ...saved?.fxCustom }, fxKeys: { ...saved?.fxKeys } };
+    const merged = { ...DEFAULTS, ...saved, eq: { ...(saved?.eq || DEFAULTS.eq) }, g, v: { ...DEFAULTS.v, ...saved?.v }, hotkeys: { ...DEFAULTS.hotkeys, ...saved?.hotkeys }, fxCustom: { ...DEFAULTS.fxCustom, ...saved?.fxCustom }, fxKeys: { ...saved?.fxKeys }, coachOff: { ...saved?.coachOff } };
+    merged.humHz = merged.humHz === 60 ? 60 : 50;
+    merged.enhance = clamp(Math.round(Number(merged.enhance) || 0), 0, 100);
+    merged.selfHear = !!merged.selfHear;
     return migrateTone(merged, saved);
   } catch {
     return structuredClone(DEFAULTS);
@@ -251,6 +258,9 @@ function systemLines(enabled, live = true, clean = false) {
     `dereverb=${state.g.dereverb}`,
     `loud=${state.loud || 0}`,
     `dehum=${state.dehum ? 1 : 0}`,
+    `humhz=${state.humHz === 60 ? 60 : 50}`,
+    `enhance=${clean ? 0 : state.enhance || 0}`, // tone, lost on the neural voice like the equalizer
+    `selfhear=${!clean && state.selfHear ? 1 : 0}`,
     ...(live ? [`ailive=${aiLiveOn ? 1 : 0}`, `party=${state.party ? 1 : 0}`] : []), // the module plays the voice the window converts
     ...Object.entries(clean ? FX_ZERO : fxValues()).map(([k, value]) => `${k}=${value}`),
     `ingain=${state.inGain}`,
@@ -312,14 +322,22 @@ function renderSystem() {
 
   // Give Windows a few seconds to load the module before calling it a failure.
   const silent = sys.installed && (startFailed || (engine.running && !engine.sampleMode && !sys.alive && Date.now() - onSince > 6000));
-  let title, text, action;
-  if (sys.outdated && !sys.detached) {
+  // An older install in the legacy slot of a microphone with the maker's own effects: Windows skips it.
+  const misplaced = !!sys.misplaced && !sys.alive;
+  let title, text, action, alternative = false;
+  if (misplaced && !sys.detached) {
+    title = 'Windows пропускает модуль';
+    text = 'У этого микрофона свои эффекты от производителя, и модуль стоит не там, где Windows его ищет. Встройте заново — aura.txt встанет рядом с ними, их эффекты останутся.';
+    action = 'Встроить заново';
+  } else if (sys.outdated && !sys.detached) {
     title = 'Модуль в микрофоне нужно обновить';
     text = 'aura.txt обновилась, а в микрофоне ещё работает прежний модуль. Windows спросит права администратора, звук прервётся на пару секунд.';
     action = 'Обновить модуль';
   } else if (sys.detached) {
     title = 'Windows отключила модуль';
-    text = 'Так бывает после обновления Windows или драйвера микрофона. Встройте модуль заново — настройки сохранятся.';
+    text = sys.ghub
+      ? 'Эффекты микрофона перезаписали — так делают обновления Windows и драйвера, а ещё Logitech G HUB, он сейчас открыт. Встройте модуль заново — настройки сохранятся.'
+      : 'Так бывает после обновления Windows или драйвера микрофона. Встройте модуль заново — настройки сохранятся.';
     action = 'Встроить заново';
   } else if (!sys.installed) {
     title = 'Встроить aura.txt в микрофон';
@@ -327,23 +345,25 @@ function renderSystem() {
     action = 'Встроить';
   } else if (silent) {
     title = 'Windows не запустила модуль';
-    text = 'Пока модуль в таком состоянии, микрофон может не работать и в других программах. «Убрать» вернёт микрофон как был; после этого модуль можно встроить заново.';
-    action = 'Убрать';
+    text = (sys.ghub ? 'Открыт Logitech G HUB — он может перезаписывать эффекты микрофона. Встройте модуль заново, когда G HUB уже загрузился. ' : 'Встройте модуль заново — он встанет туда, где Windows его запускает. ')
+      + 'Если не поможет, «Убрать» вернёт микрофон как был.';
+    action = 'Встроить заново';
+    alternative = true;
   } else {
     title = 'aura.txt встроена в микрофон';
     text = sys.alive ? 'Модуль работает. Голос остаётся обработанным, даже когда это окно закрыто.' : 'Включите сферу, чтобы проверить, что модуль работает.';
     action = 'Убрать';
   }
   renderVoices();
-  card.classList.toggle('warn', silent || !!sys.detached || !!sys.outdated);
+  card.classList.toggle('warn', silent || misplaced || !!sys.detached || !!sys.outdated);
   // The card lives on the Settings page: flag the tab when it needs attention.
-  tabButtons.find((b) => b.dataset.tab === 'setup').classList.toggle('attention', silent || !!sys.detached || !!sys.outdated);
+  tabButtons.find((b) => b.dataset.tab === 'setup').classList.toggle('attention', silent || misplaced || !!sys.detached || !!sys.outdated);
   $('#sysTitle').textContent = title;
   $('#sysText').textContent = sysMessage || text;
   btn.textContent = sysBusy ? 'Подождите…' : action;
   btn.disabled = alt.disabled = sysBusy;
-  alt.hidden = true;
-  btn.dataset.action = sys.installed && !sys.detached && !sys.outdated ? 'uninstall' : 'install';
+  alt.hidden = !alternative || sysBusy;
+  btn.dataset.action = sys.installed && !sys.detached && !sys.outdated && !misplaced && !silent ? 'uninstall' : 'install';
   // Picking another microphone in the list turns the button into "move the module there".
   const select = $('#sysDevice');
   const current = captureDevices.find((d) => d.current);
@@ -2283,8 +2303,10 @@ tuneBtn.addEventListener('click', async () => {
   state.auto = true;
   $('#auto').checked = true;
   const hum = humLevel(room);
-  state.dehum = hum > 10;
+  state.dehum = hum.db > 10;
+  if (state.dehum) state.humHz = hum.hz;
   $('#dehum').checked = state.dehum;
+  renderHumHz();
   // 2. The microphone itself: flattened towards an average voice through a flat microphone.
   let bright = 0;
   if (eq) {
@@ -2322,11 +2344,16 @@ tuneBtn.addEventListener('click', async () => {
   }
 });
 
-// How far mains hum (50 Hz and its first harmonics) stands above what surrounds it, dB.
+// How far mains hum (50 or 60 Hz and its first harmonics) stands above what surrounds it, dB, and at
+// which of the two mains frequencies it is.
 function humLevel(room) {
+  const at50 = humAt(room, 50), at60 = humAt(room, 60);
+  return at60 > at50 ? { db: at60, hz: 60 } : { db: at50, hz: 50 };
+}
+function humAt(room, mains) {
   if (!room.bins.length) return 0;
   let worst = 0;
-  for (const f of [50, 100, 150]) {
+  for (const f of [mains, mains * 2, mains * 3]) {
     const at = Math.round(f / room.hz);
     let peak = 0;
     for (let i = at - 1; i <= at + 1; i++) peak = Math.max(peak, room.bins[i] || 0);
@@ -3467,6 +3494,110 @@ $('#dehum').addEventListener('change', (e) => {
   applyAll();
   save();
 });
+// 50 Hz in Russia and Europe, 60 Hz in the Americas and part of Asia: the hum is at whichever the mains run at.
+const humHzEl = $('#humHz');
+function renderHumHz() {
+  for (const b of humHzEl.children) b.setAttribute('aria-checked', String(Number(b.dataset.hz) === state.humHz));
+}
+function setHumHz(hz) {
+  state.humHz = hz === 60 ? 60 : 50;
+  renderHumHz();
+  applyAll();
+  save();
+}
+humHzEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) setHumHz(Number(b.dataset.hz));
+});
+humHzEl.addEventListener('keydown', (e) => {
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+  e.preventDefault();
+  setHumHz(state.humHz === 60 ? 50 : 60);
+  humHzEl.querySelector('[aria-checked="true"]')?.focus();
+});
+renderHumHz();
+
+/* ───────── «Улучшить голос» and «Привычный голос» ─────────
+ * Both sit on top of the preset and the equalizer: they never move the bands, so a preset can be
+ * switched under them and the bands tuned by hand, and either one at zero is exactly no change. */
+const enhanceInput = $('#enhance');
+function renderEnhance() {
+  enhanceInput.value = state.enhance;
+  $('#enhanceVal').textContent = state.enhance ? String(state.enhance) : 'Выкл';
+  fill(enhanceInput);
+}
+enhanceInput.addEventListener('input', () => {
+  state.enhance = clamp(Math.round(Number(enhanceInput.value) || 0), 0, 100);
+  renderEnhance();
+  applyAll();
+  save();
+});
+renderEnhance();
+$('#selfHear').checked = !!state.selfHear;
+$('#selfHear').addEventListener('change', (e) => {
+  state.selfHear = e.target.checked;
+  applyAll();
+  save();
+});
+
+/* ───────── Microphone coach ─────────
+ * While the voice is on, one calm line at the top of «Голос» when the microphone is plainly misused
+ * (app/coach.js decides; it waits, holds and keeps quiet afterwards). Only on the live microphone:
+ * not over a sample, auto-setup, a recording or «Оригинал». */
+const coach = AuraCoach.create();
+const coachEl = $('#coach');
+let coachShown = null;
+function renderCoach(hint) {
+  if ((hint?.id || null) === (coachShown?.id || null) && hint?.action === coachShown?.action) return;
+  coachShown = hint;
+  coachEl.hidden = !hint;
+  if (!hint) return;
+  $('#coachText').textContent = hint.text;
+  $('#coachAction').hidden = !hint.action;
+  $('#coachAction').textContent = hint.action || '';
+}
+function coachListening() {
+  return engine.running && !engine.sampleMode && !tuning && !recording && !holdingOriginal && !held && state.on;
+}
+engine.oncoach = (frames) => {
+  if (!coachListening()) {
+    if (coach.frames) coach.reset();
+    return renderCoach(null);
+  }
+  coach.push(frames);
+  renderCoach(coach.update({ ns: state.g.ns, dereverb: state.g.dereverb, off: state.coachOff }));
+};
+engine.onchange = ((before) => () => {
+  before?.();
+  coach.reset();
+  renderCoach(null);
+})(engine.onchange);
+$('#coachAction').addEventListener('click', () => {
+  const id = coachShown?.id;
+  if (id === 'noise') {
+    state.g.ns = 50;
+    if (engine.running && !TEST && !sys.installed) engine.openMic(state).catch(() => {}); // without the module it is the browser's, part of the capture
+  } else if (id === 'echo') {
+    state.g.dereverb = 40;
+  } else return;
+  renderSliders(true);
+  applyAll();
+  save();
+  liveStatus();
+  coach.snooze(id, 60);
+  renderCoach(null);
+});
+$('#coachNever').addEventListener('click', () => {
+  if (!coachShown) return;
+  state.coachOff = { ...state.coachOff, [coachShown.id]: true };
+  save();
+  renderCoach(null);
+});
+$('#coachClose').addEventListener('click', () => {
+  if (!coachShown) return;
+  coach.snooze(coachShown.id, 600);
+  renderCoach(null);
+});
 
 /* ───────── Orb + meters ───────── */
 const cv = $('#orb');
@@ -3494,6 +3625,8 @@ setInterval(async () => {
   const l = await window.auraSystem.levels();
   moduleLevels = l && Number.isFinite(l.in) ? l : null;
   if (fixture?.levels) moduleLevels = fixture.levels;
+  // With the module the window hears the already processed voice; clipping shows in the raw peak only.
+  if (moduleLevels && coachListening()) coach.modulePeak(moduleLevels.in);
   renderEngine();
 }, 130);
 

@@ -1,7 +1,7 @@
 /* Aura — realtime voice chain.
  *
- * mic → input gain → high-pass → [worklet: auto-level, gate, de-esser]
- *     → EQ (mud cut, warmth, presence, air) → compressor → exciter
+ * mic → input gain → high-pass → hum notches → [worklet: auto-level, gate, de-esser]
+ *     → EQ (mud cut, warmth, presence, air) → compressor → «Улучшить голос», «Привычный голос» → exciter
  *     → stereo doubler + room reverb → limiter → output
  */
 
@@ -180,10 +180,121 @@ class VoiceDynamics extends AudioWorkletProcessor {
   }
 }
 registerProcessor('voice-dynamics', VoiceDynamics);
+
+// The microphone coach's ears: every 10 ms the level, the peak, how much sits under ~60 Hz (breath
+// hitting the capsule) and in 100-300 Hz (the body that closeness gives a voice), in dB. Sent ten at a time.
+class VoiceCoach extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.size = Math.round(sampleRate / 100); this.n = 0;
+    this.sum = 0; this.peak = 0; this.lo1 = 0; this.lo2 = 0; this.loSum = 0; this.b1 = 0; this.b2 = 0; this.bSum = 0;
+    this.aLo = 1 - Math.exp(-2 * Math.PI * 60 / sampleRate);
+    this.a100 = 1 - Math.exp(-2 * Math.PI * 100 / sampleRate);
+    this.a300 = 1 - Math.exp(-2 * Math.PI * 300 / sampleRate);
+    this.out = new Float32Array(40); this.k = 0;
+  }
+  process(inputs) {
+    const x = inputs[0][0];
+    if (!x) return true;
+    const db = (p) => 10 * Math.log10(p / this.size + 1e-12);
+    for (let i = 0; i < x.length; i++) {
+      const s = x[i];
+      this.sum += s * s;
+      const a = s < 0 ? -s : s;
+      if (a > this.peak) this.peak = a;
+      this.lo1 += (s - this.lo1) * this.aLo;
+      this.lo2 += (this.lo1 - this.lo2) * this.aLo;
+      this.loSum += this.lo2 * this.lo2;
+      this.b1 += (s - this.b1) * this.a300;
+      this.b2 += (s - this.b2) * this.a100;
+      this.bSum += (this.b1 - this.b2) * (this.b1 - this.b2);
+      if (++this.n >= this.size) {
+        const o = this.out, k = this.k * 4;
+        o[k] = db(this.sum); o[k + 1] = 20 * Math.log10(this.peak + 1e-9); o[k + 2] = db(this.loSum); o[k + 3] = db(this.bSum);
+        this.n = 0; this.sum = 0; this.peak = 0; this.loSum = 0; this.bSum = 0;
+        if (++this.k === 10) {
+          this.port.postMessage(o);
+          this.out = new Float32Array(40);
+          this.k = 0;
+        }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('voice-coach', VoiceCoach);
+
+// Loudness match for «Улучшить голос» and «Привычный голос», the twin of the match in Chain::process
+// (native/aura_dsp.h). Input 0 is the voice with them, input 1 the same voice as it would be with both
+// off; both are K-weighted, averaged over ~1 s of sound, and the difference is given back slowly. Off,
+// input 0 passes untouched.
+class LevelMatch extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [{ name: 'on', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
+  }
+  constructor() {
+    super();
+    const sr = sampleRate;
+    const shelf = (f, db) => { // RBJ high shelf, S = 1 — as Biquad::highshelf
+      const A = Math.pow(10, db / 40), w = 2 * Math.PI * f / sr, cs = Math.cos(w), k = 2 * Math.sqrt(A) * (Math.sin(w) / 2 * Math.SQRT2);
+      return this.norm(A * ((A + 1) + (A - 1) * cs + k), -2 * A * ((A - 1) + (A + 1) * cs), A * ((A + 1) + (A - 1) * cs - k), (A + 1) - (A - 1) * cs + k, 2 * ((A - 1) - (A + 1) * cs), (A + 1) - (A - 1) * cs - k);
+    };
+    const high = (f, q) => {
+      const w = 2 * Math.PI * f / sr, cs = Math.cos(w), al = Math.sin(w) / (2 * q);
+      return this.norm((1 + cs) / 2, -(1 + cs), (1 + cs) / 2, 1 + al, -2 * cs, 1 - al);
+    };
+    this.k = [shelf(1682, 4), high(38, 0.5)];
+    this.z = new Float64Array(8); // two paths × two sections × two states
+    this.a = 1 - Math.exp(-1 / (1.2 * sr)); this.ga = 1 - Math.exp(-1 / (0.3 * sr)); this.rel = Math.exp(-1 / (0.05 * sr));
+    this.was = false;
+  }
+  norm(b0, b1, b2, a0, a1, a2) { return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0]; }
+  kw(x, at) { // K-weighting, transposed direct form II, one path's two sections
+    const z = this.z;
+    for (let s = 0; s < 2; s++) {
+      const [b0, b1, b2, a1, a2] = this.k[s], i = at + s * 2, y = b0 * x + z[i];
+      z[i] = b1 * x - a1 * y + z[i + 1];
+      z[i + 1] = b2 * x - a2 * y;
+      x = y;
+    }
+    return x;
+  }
+  process(inputs, outputs, p) {
+    const sig = inputs[0][0], ref = inputs[1][0], out = outputs[0][0];
+    if (!sig) return true;
+    const on = p.on[0] > 0.5;
+    if (!on) { this.was = false; out.set(sig); return true; }
+    if (!this.was) { this.was = true; this.z.fill(0); this.mr = this.mo = 1e-9; this.env = 0; this.g = 1; }
+    for (let n = 0; n < sig.length; n++) {
+      const kr = this.kw(ref ? ref[n] : 0, 0), ky = this.kw(sig[n], 4);
+      this.env = Math.max(Math.abs(kr), this.env * this.rel);
+      if (this.env > 0.003) { this.mr += (kr * kr - this.mr) * this.a; this.mo += (ky * ky - this.mo) * this.a; }
+      const want = Math.min(2, Math.max(0.35, Math.sqrt(this.mr / this.mo)));
+      this.g += (want - this.g) * this.ga;
+      out[n] = sig[n] * this.g;
+    }
+    return true;
+  }
+}
+registerProcessor('level-match', LevelMatch);
 `;
 
 const dbToGain = (db) => Math.pow(10, db / 20);
 const gainToDb = (g) => 20 * Math.log10(Math.max(g, 1e-6));
+
+// «Улучшить голос» at amount e (0..1) — the twin of EnhanceShape in native/aura_dsp.h. No pitch shift
+// (it would add 25-36 ms of delay): lower and denser come from the tone and the compressor. The level
+// is held by LevelMatch, so the slider changes the sound, not the volume.
+function enhanceShape(e) {
+  e = Math.max(0, Math.min(1, e || 0));
+  const smile = Math.max(0, Math.min(1, (e - 0.7) / 0.3));
+  const t = Math.pow(e, 0.75); // front-loaded: 30 is already heard
+  // body 130 Hz (Q 1), box 450 Hz (Q 1.4), harshness 3.5 kHz (Q 1.4), air: high shelf 8 kHz
+  return { bodyDb: 6 * t, mudDb: -4.5 * t, harshDb: -5 * t, airDb: 1.5 * t + 4.5 * smile, density: 0.35 * e };
+}
+// «Привычный голос» — the twin of kSelf… in native/aura_dsp.h: the lows and low mids that bone
+// conduction adds to one's own voice, a little less upper presence. [type, Hz, Q, dB]
+const SELF_HEAR = [['lowshelf', 250, 0.707, 3], ['peaking', 450, 0.8, 2.5], ['peaking', 3000, 0.9, -2.5]];
 
 class Engine {
   constructor() {
@@ -199,6 +310,7 @@ class Engine {
     this._freq = new Uint8Array(512);
     this.generation = 0; // grows on every start and stop: a stream taken from the graph (voiceStream) belongs to one of them
     this.onchange = null; // called after start and stop
+    this.oncoach = null; // gets the microphone coach's measurements: 10 frames × [level, peak, under 60 Hz, 100-300 Hz] dB
   }
 
   get running() { return !!this.ctx; }
@@ -300,6 +412,25 @@ class Engine {
     n.inGain = gain();
     n.anIn = analyser(0.5);
     n.hpf = biquad('highpass', 85);
+    // Mains hum, as in the module: three notches (the mains frequency and two harmonics) right after the
+    // low cut. Switched by a crossfade between the notched and the untouched path, so off is exactly off.
+    n.hum = [1, 2, 3].map((k) => biquad('notch', 50 * k, 18));
+    n.humWet = gain(0);
+    n.humDry = gain(1);
+    n.humSum = gain(1);
+    // «Улучшить голос» and «Привычный голос»: flat (0 dB) until used.
+    n.enh = [biquad('peaking', 130, 1), biquad('peaking', 450, 1.4), biquad('peaking', 3500, 1.4), biquad('highshelf', 8000)];
+    n.self = SELF_HEAR.map(([type, f, q]) => biquad(type, f, q));
+    // …and their loudness match: the voice through the compressor as it would be with both off, for reference.
+    n.match = new AudioWorkletNode(c, 'level-match', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
+    n.compRef = c.createDynamicsCompressor();
+    n.compRef.knee.value = 10;
+    n.compRef.attack.value = 0.008;
+    n.compRef.release.value = 0.25;
+    n.makeupRef = gain();
+    n.coach = new AudioWorkletNode(c, 'voice-coach', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
+    n.coach.port.onmessage = (e) => this.oncoach?.(e.data);
+    n.coachSink = gain(0); // the coach only listens; this keeps the browser pulling it
     n.mic = Array.from({ length: 14 }, () => biquad('peaking', 1000, 1)); // microphone profile + the user's frequency equalizer, flat until used
     n.dyn = new AudioWorkletNode(c, 'voice-dynamics', {
       numberOfInputs: 1,
@@ -375,10 +506,18 @@ class Engine {
     n.msDest = c.createMediaStreamDestination();
 
     n.inGain.connect(n.anIn);
-    let head = n.inGain.connect(n.hpf);
+    n.inGain.connect(n.coach).connect(n.coachSink).connect(c.destination);
+    n.inGain.connect(n.hpf);
+    n.hpf.connect(n.humDry).connect(n.humSum);
+    n.hpf.connect(n.hum[0]).connect(n.hum[1]).connect(n.hum[2]).connect(n.humWet).connect(n.humSum);
+    let head = n.humSum;
     for (const band of n.mic) head = head.connect(band);
-    head.connect(n.dyn).connect(n.mud).connect(n.low).connect(n.pres)
-      .connect(n.air).connect(n.comp).connect(n.makeup).connect(n.tone);
+    head = head.connect(n.dyn).connect(n.mud).connect(n.low).connect(n.pres)
+      .connect(n.air).connect(n.comp).connect(n.makeup);
+    for (const band of [...n.enh, ...n.self]) head = head.connect(band); // tone behind the compressor and the de-esser, as in the module
+    head.connect(n.match, 0, 0);
+    n.air.connect(n.compRef).connect(n.makeupRef).connect(n.match, 0, 1);
+    n.match.connect(n.tone);
     n.makeup.connect(n.exIn).connect(n.exShape).connect(n.exOut).connect(n.exGain).connect(n.tone);
 
     n.tone.connect(n.master);
@@ -442,14 +581,28 @@ class Engine {
     set(n.air.gain, 0);
     set(n.exGain.gain, (v.excite ?? 0.3) * 0.34);
 
-    const thr = -14 - 20 * v.density;
-    const ratio = 1.8 + 2.4 * v.density;
-    set(n.comp.threshold, thr);
-    set(n.comp.ratio, ratio);
+    const humHz = state.humHz === 60 ? 60 : 50;
+    n.hum.forEach((node, i) => node.frequency.setValueAtTime(humHz * (i + 1), t));
+    set(n.humWet.gain, state.dehum ? 1 : 0);
+    set(n.humDry.gain, state.dehum ? 0 : 1);
+    const enh = enhanceShape((state.enhance || 0) / 100);
+    set(n.enh[0].gain, enh.bodyDb);
+    set(n.enh[1].gain, enh.mudDb);
+    set(n.enh[2].gain, enh.harshDb);
+    set(n.enh[3].gain, enh.airDb);
+    n.self.forEach((node, i) => set(node.gain, state.selfHear ? SELF_HEAR[i][3] : 0));
+    n.match.parameters.get('on').setValueAtTime(state.enhance > 0 || state.selfHear ? 1 : 0, t);
+
     // The browser's compressor adds its own make-up gain (~0.6 × the full-scale reduction);
     // take half of it back so "density" thickens the voice instead of just making it louder.
-    const autoMakeup = 0.6 * -thr * (1 - 1 / ratio);
-    set(n.makeup.gain, dbToGain(-autoMakeup * 0.5));
+    const compress = (comp, makeup, d) => {
+      const thr = -14 - 20 * d, ratio = 1.8 + 2.4 * d;
+      set(comp.threshold, thr);
+      set(comp.ratio, ratio);
+      set(makeup.gain, dbToGain(-0.6 * -thr * (1 - 1 / ratio) * 0.5));
+    };
+    compress(n.comp, n.makeup, Math.min(1, v.density + (1 - v.density) * enh.density));
+    compress(n.compRef, n.makeupRef, v.density); // what the loudness match aims at: the density the user set
 
     set(n.widthGain.gain, v.width * 0.55);
     set(n.revGain.gain, Math.min(v.space + (voice.fxspace || 0) / 100, 1.6) * 0.45);

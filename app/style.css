@@ -418,6 +418,37 @@ select option { background: #1c1c22; color: #fff; }
 .guide-close { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--fill); color: var(--label-2); font-size: 15px; line-height: 1; cursor: pointer; }
 .guide-close:hover { background: var(--fill-2); }
 
+/* Microphone coach: one calm line, gone by itself when the problem is. */
+.coach {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; row-gap: 4px; margin-top: 6px; padding: 8px 8px 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); border-radius: var(--dt-radius-block);
+  background: var(--accent-tint); font-size: 13px; line-height: 1.4;
+}
+.coach[hidden] { display: none; }
+.coach-text { flex: 1 1 260px; min-width: 0; }
+.coach-actions { flex: none; display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.coach .link[hidden] { display: none; }
+.coach .link.quiet { color: var(--label-2); }
+.coach-close { width: 24px; height: 24px; border: 0; border-radius: 50%; background: var(--fill); color: var(--label-2); font-size: 15px; line-height: 1; cursor: pointer; }
+.coach-close:hover { background: var(--fill-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .coach:not([hidden]) { animation: coach-in 220ms var(--dt-ease-out); }
+}
+@keyframes coach-in { from { opacity: 0; transform: translateY(-3px); } }
+
+/* «Улучшить голос»: the one knob for those who want no more, right under the presets. */
+.enhance { margin-top: 12px; }
+.enhance-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; row-gap: 8px; padding: 12px 18px 10px; }
+.enhance-main label { cursor: pointer; }
+.enhance-main b { display: block; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.enhance-main small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--label-3); }
+.enhance-main em { font-style: normal; font-size: 15px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.enhance-main input { grid-column: 1 / -1; }
+.enhance > .switch { padding: 8px 18px; }
+.enhance > .switch::before { content: ''; position: absolute; left: 18px; right: 0; top: 0; height: 0.5px; background: var(--sep); }
+.hum-hz { flex: none; width: 200px; max-width: 100%; }
+.hum-hz button { height: 26px; }
+
 /* ───────── Effects page ───────── */
 .voices-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 .voice {

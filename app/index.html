@@ -71,11 +71,25 @@
           <button type="button" class="guide-close" id="guideClose" aria-label="Скрыть подсказку">×</button>
         </div>
 
+        <div class="coach" id="coach" role="status" aria-live="polite" hidden>
+          <span class="coach-text" id="coachText"></span>
+          <span class="coach-actions"><button type="button" class="link" id="coachAction" hidden></button><button type="button" class="link quiet" id="coachNever">Больше не показывать</button><button type="button" class="coach-close" id="coachClose" aria-label="Скрыть подсказку">×</button></span>
+        </div>
+
         <div class="section-title">
           <span>Готовый звук</span>
           <span class="preset-files"><button type="button" id="matchRef" title="Выберите запись голоса, который вам нравится, — частоты подстроятся под него">Как у образца…</button><button type="button" id="presetSave">Сохранить в файл…</button><button type="button" id="presetLoad">Загрузить…</button></span>
         </div>
         <div class="presets segmented" id="presets" role="radiogroup" aria-label="Характер голоса"></div>
+
+        <div class="group enhance">
+          <div class="enhance-main">
+            <label for="enhance"><b>Улучшить голос</b><small>Одна ручка вместо двадцати: голос плотнее, теплее и без резкости, ближе к 100 — ещё и звонче. Пресет и частоты не меняет</small></label>
+            <em id="enhanceVal" aria-hidden="true">Выкл</em>
+            <input type="range" id="enhance" min="0" max="100" step="1" value="0">
+          </div>
+          <label class="switch"><span><b>Привычный голос</b><small>Изнутри свой голос звучит ниже и теплее — так другие услышат вас таким, каким вы привыкли себя слышать</small></span><input type="checkbox" id="selfHear"><i></i></label>
+        </div>
 
         <div class="group eq" id="sliders"></div>
 
@@ -230,7 +244,8 @@
           <label class="field"><span>Громкость на выходе</span><select id="loudTarget"><option value="0">Не выравнивать</option><option value="-18">−18 LUFS — звонки и Discord</option><option value="-16">−16 LUFS — подкаст</option><option value="-14">−14 LUFS — YouTube и стрим (плотнее, лимитер работает чаще)</option></select></label>
           <label class="field"><span>Шумодав</span><select id="nsEngine"><option value="0">Обычный — RNNoise, 10 мс (рекомендуется)</option><option value="1">Жёсткий — DeepFilterNet, 30 мс: давит шум сильнее, но меняет голос</option></select></label>
           <label class="switch" for="partyOn"><span><b>Пати</b><small>Раздел для разговора с кем-то вместе с друзьями: сайт или программа, голоса друзей в вашем микрофоне. <button type="button" class="link" id="partyForget">Удалить данные пати</button></small></span><input type="checkbox" id="partyOn"><i></i></label>
-          <label class="switch"><span><b>Убрать гул сети</b><small>Вырезает 50 Гц и его гармоники — гудение от розетки и плохой земли</small></span><input type="checkbox" id="dehum"><i></i></label>
+          <label class="switch"><span><b>Убрать гул сети</b><small>Вырезает частоту сети и её гармоники — гудение от розетки и плохой земли</small></span><input type="checkbox" id="dehum"><i></i></label>
+          <div class="field"><span>Частота сети</span><div class="segmented hum-hz" id="humHz" role="radiogroup" aria-label="Частота сети"><button type="button" role="radio" data-hz="50" title="Россия, Европа и большая часть мира">50 Гц</button><button type="button" role="radio" data-hz="60" title="США, Канада, часть Азии и Латинской Америки">60 Гц</button></div></div>
           <label class="field gain"><span>Усиление входа <b id="inGainVal">0 дБ</b></span><input type="range" id="inGain" min="-12" max="18" step="1"></label>
           <label class="field gain"><span>Громкость выхода <b id="outGainVal">0 дБ</b></span><input type="range" id="outGain" min="-18" max="6" step="1"></label>
         </div>
@@ -255,6 +270,7 @@
   </div>
 
   <script src="engine.js"></script>
+  <script src="coach.js"></script>
   <script src="party-rtc.js"></script>
   <script src="party-cable.js"></script>
   <script src="app.js"></script>

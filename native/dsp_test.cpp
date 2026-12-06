@@ -536,6 +536,167 @@ static void runEffects() {
   CHECK(std::fabs(at200) < 1.5f, "microphone band at 1 kHz moved 200 Hz by %.1f dB", at200);
 }
 
+// "Улучшить голос", "Привычный голос" and the 60 Hz hum filter.
+static void runEnhance() {
+  const std::vector<float> in = voice(48000);
+  auto render = [&](const aura::Params& p, std::vector<float>& l) {
+    std::vector<float> r(in.size());
+    l.assign(in.size(), 0.0f);
+    aura::Chain chain;
+    chain.prepare(48000);
+    chain.setParams(p);
+    for (size_t at = 0; at < in.size(); at += 480) chain.process(in.data() + at, l.data() + at, r.data() + at, int(std::min<size_t>(480, in.size() - at)));
+  };
+  auto toneDb = [&](float hz, const aura::Params& p) {
+    std::vector<float> x(48000), l(48000), r(48000);
+    for (size_t i = 0; i < x.size(); i++) x[i] = 0.05f * std::sin(2 * aura::kPi * hz * float(i) / 48000.0f);
+    aura::Chain chain;
+    chain.prepare(48000);
+    chain.setParams(p);
+    for (size_t at = 0; at < x.size(); at += 480) chain.process(x.data() + at, l.data() + at, r.data() + at, 480);
+    return rmsDb(l, 24000, 48000);
+  };
+  const size_t a = size_t(0.7f * 48000), b = size_t(1.9f * 48000);
+
+  // Off is exactly off: the new settings at their defaults leave every sample as it was, and the mains
+  // frequency does not matter while the hum filter is off.
+  aura::Params base;
+  aura::Params zero = base;
+  zero.enhance = 0; zero.selfHear = 0; zero.humHz = 60;
+  std::vector<float> ref, same;
+  render(base, ref);
+  render(zero, same);
+  CHECK(std::memcmp(ref.data(), same.data(), ref.size() * sizeof(float)) == 0, "enhance 0 / self-hearing off / 60 Hz with the hum filter off changed the output");
+  const aura::Settings parsed = aura::parseSettings("enhance=0\nselfhear=0\nhumhz=50\n");
+  CHECK(std::memcmp(&parsed.params, &base, sizeof(aura::Params)) == 0, "the neutral settings text does not give the default parameters");
+
+  // Every level of "Улучшить голос" and self-hearing on the voice, heard four times over (the loudness
+  // match settles in about a second): finite, inside full scale, and as loud as with both off.
+  auto renderLong = [&](const aura::Params& p, std::vector<float>& l) {
+    std::vector<float> r(in.size());
+    l.assign(in.size(), 0.0f);
+    aura::Chain chain;
+    chain.prepare(48000);
+    chain.setParams(p);
+    for (int pass = 0; pass < 4; pass++)
+      for (size_t at = 0; at < in.size(); at += 480) chain.process(in.data() + at, l.data() + at, r.data() + at, int(std::min<size_t>(480, in.size() - at)));
+  };
+  std::vector<float> plainOut;
+  renderLong(base, plainOut);
+  const float plain = rmsDb(plainOut, a, b);
+  for (float e : {0.3f, 0.6f, 1.0f}) {
+    for (float self : {0.0f, 1.0f}) {
+      aura::Params p = base;
+      p.enhance = e;
+      p.selfHear = self;
+      std::vector<float> out;
+      renderLong(p, out);
+      float peak = 0;
+      bool finite = true;
+      for (float s : out) { finite = finite && std::isfinite(s); peak = std::max(peak, std::fabs(s)); }
+      const float level = rmsDb(out, a, b);
+      std::printf("enhance %3.0f%%, self-hearing %s: speech %6.1f dB (off %6.1f) | peak %.3f\n", e * 100, self > 0.5f ? "on " : "off", level, plain, peak);
+      CHECK(finite, "enhance %.1f: output contains NaN or infinity", e);
+      CHECK(peak <= 0.80f, "enhance %.1f: peak %.3f passes the limiter's ceiling", e, peak);
+      CHECK(std::fabs(level - plain) < 1.5f, "enhance %.1f, self-hearing %.0f: level moved by %.1f dB", e, self, level - plain);
+    }
+  }
+
+  // The tone each one draws, measured on a steady voice-like noise (falling 6 dB per octave above
+  // 500 Hz) through the whole chain, dynamics and loudness match included: band by band, and the
+  // loudness (K-weighted) of the whole, against both off.
+  const size_t len = 48000 * 8;
+  std::vector<float> noise(len);
+  {
+    unsigned seed = 99;
+    float lp = 0;
+    for (auto& s : noise) {
+      seed = seed * 1664525u + 1013904223u;
+      lp += ((float(seed >> 8) / 8388608.0f - 1.0f) - lp) * 0.065f;
+      s = lp * 0.35f;
+    }
+  }
+  auto renderNoise = [&](const aura::Params& p) {
+    std::vector<float> l(len), r(len);
+    aura::Chain chain;
+    chain.prepare(48000);
+    chain.setParams(p);
+    for (size_t at = 0; at < len; at += 480) chain.process(noise.data() + at, l.data() + at, r.data() + at, 480);
+    return l;
+  };
+  // Four RBJ band-pass sections (Q 4 each, about a third of an octave together): a single one lets so
+  // much of the strong lows through its skirts that a cut at 450 Hz hardly shows.
+  auto bandDb = [&](const std::vector<float>& x, float hz) {
+    aura::Biquad bp[4];
+    const float w = 2 * aura::kPi * hz / 48000.0f, al = std::sin(w) / (2 * 4.0f);
+    for (auto& s : bp) s.set(al, 0, -al, 1 + al, -2 * std::cos(w), 1 - al);
+    double sum = 0;
+    for (size_t i = 0; i < x.size(); i++) {
+      const float y = bp[3].process(bp[2].process(bp[1].process(bp[0].process(x[i]))));
+      if (i >= len / 2) sum += double(y) * y;
+    }
+    return float(10.0 * std::log10(sum / double(len / 2) + 1e-20));
+  };
+  auto loudDb = [&](const std::vector<float>& x) {
+    aura::Biquad sh, hp;
+    sh.highshelf(48000, 1682.0f, 4.0f);
+    hp.highpass(48000, 38.0f, 0.5f);
+    double sum = 0;
+    for (size_t i = 0; i < x.size(); i++) {
+      const float y = hp.process(sh.process(x[i]));
+      if (i >= len / 2) sum += double(y) * y;
+    }
+    return float(10.0 * std::log10(sum / double(len / 2) + 1e-20));
+  };
+  const std::vector<float> offNoise = renderNoise(base);
+  const float offLoud = loudDb(offNoise);
+  const float freqs[] = {130, 450, 1000, 3500, 12000};
+  auto deltas = [&](const aura::Params& p, float* d, float& loud) {
+    const std::vector<float> on = renderNoise(p);
+    for (int k = 0; k < 5; k++) d[k] = bandDb(on, freqs[k]) - bandDb(offNoise, freqs[k]);
+    loud = loudDb(on) - offLoud;
+  };
+  for (float e : {0.3f, 0.6f, 1.0f}) {
+    aura::Params p = base;
+    p.enhance = e;
+    float d[5], loud;
+    deltas(p, d, loud);
+    std::printf("enhance %3.0f%% on noise: 130 Hz %+.1f | 450 Hz %+.1f | 1 kHz %+.1f | 3.5 kHz %+.1f | 12 kHz %+.1f dB | loudness %+.2f dB\n", e * 100, d[0], d[1], d[2], d[3], d[4], loud);
+    CHECK(std::fabs(loud) < 0.5f, "enhance %.0f%%: loudness moved by %+.2f dB", e * 100, loud);
+    const float t = std::pow(e, 0.75f); // the curve's own front-loading (EnhanceShape)
+    CHECK(d[0] - d[2] > 4.0f * t, "enhance %.0f%%: the body does not stand out (130 Hz %+.1f vs 1 kHz %+.1f dB)", e * 100, d[0], d[2]);
+    CHECK(d[1] - d[2] < -1.5f * t, "enhance %.0f%%: the box is not taken out (450 Hz %+.1f vs 1 kHz %+.1f dB)", e * 100, d[1], d[2]);
+    CHECK(d[3] - d[2] < -2.5f * t, "enhance %.0f%%: the harshness band is not softer (%+.1f vs %+.1f dB)", e * 100, d[3], d[2]);
+    if (e > 0.9f) CHECK(d[4] - d[2] > 3.0f, "enhance 100%%: no air on top (12 kHz %+.1f vs 1 kHz %+.1f dB)", d[4], d[2]);
+  }
+  aura::Params self = base;
+  self.selfHear = 1;
+  float d[5], loud;
+  deltas(self, d, loud);
+  std::printf("self-hearing on noise: 130 Hz %+.1f | 450 Hz %+.1f | 1 kHz %+.1f | 3.5 kHz %+.1f | 12 kHz %+.1f dB | loudness %+.2f dB\n", d[0], d[1], d[2], d[3], d[4], loud);
+  CHECK(std::fabs(loud) < 0.5f, "self-hearing: loudness moved by %+.2f dB", loud);
+  CHECK(d[1] - d[2] > 1.5f && d[3] - d[2] < -1.0f, "self-hearing does not lift the low mids and soften the presence");
+  CHECK(d[1] - d[3] < 7.0f, "self-hearing is not subtle: %+.1f dB from 400 Hz to 3.5 kHz", d[1] - d[3]);
+
+  // Mains hum at 60 Hz: 60, 120 and 180 Hz go, 50 Hz and 300 Hz stay.
+  aura::Params flat = base;
+  flat.warmth = flat.clarity = flat.air = 0; flat.excite = 0; flat.deess = 0; flat.pop = 0;
+  flat.autoLevel = 0; flat.clean = 0; flat.density = 0; flat.width = 0; flat.space = 0;
+  aura::Params hum60 = flat;
+  hum60.dehum = 1;
+  hum60.humHz = 60;
+  const float h60 = toneDb(60, hum60) - toneDb(60, flat), h120 = toneDb(120, hum60) - toneDb(120, flat), h180 = toneDb(180, hum60) - toneDb(180, flat);
+  const float at50 = toneDb(50, hum60) - toneDb(50, flat), at300 = toneDb(300, hum60) - toneDb(300, flat);
+  std::printf("hum filter at 60 Hz: 60 Hz %+.1f, 120 Hz %+.1f, 180 Hz %+.1f | 50 Hz %+.1f, 300 Hz %+.1f dB\n", h60, h120, h180, at50, at300);
+  CHECK(h60 < -15.0f && h120 < -15.0f && h180 < -15.0f, "the 60 Hz hum filter left a harmonic (%.1f / %.1f / %.1f dB)", h60, h120, h180);
+  CHECK(std::fabs(at50) < 1.0f && std::fabs(at300) < 1.0f, "the 60 Hz hum filter touched 50 Hz or 300 Hz (%.1f / %.1f dB)", at50, at300);
+
+  const aura::Settings s = aura::parseSettings("enhance=250\nselfhear=1\nhumhz=59\n");
+  const aura::Settings t = aura::parseSettings("enhance=-5\nselfhear=0.2\nhumhz=7\n");
+  CHECK(s.params.enhance == 1.0f && s.params.selfHear == 1.0f && s.params.humHz == 60.0f, "enhance/selfhear/humhz were not parsed or clamped");
+  CHECK(t.params.enhance == 0.0f && t.params.selfHear == 0.0f && t.params.humHz == 50.0f, "enhance/selfhear/humhz were not clamped to their neutral values");
+}
+
 // How late does each stage deliver? Measured, not assumed: a voice-like glide (its pitch keeps
 // moving, so the match is unambiguous) goes in, and the output is slid against it until it fits.
 static int lagOf(const std::vector<float>& in, const std::vector<float>& out, int maxLag) {
@@ -627,6 +788,7 @@ int main(int argc, char** argv) {
   runPitchQuality();
   runNatural();
   runEffects();
+  runEnhance();
   (void)argc;
   (void)argv;
 #ifdef AURA_HAVE_DFN
