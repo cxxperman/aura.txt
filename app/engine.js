@@ -3,6 +3,10 @@
  * mic → input gain → high-pass → hum notches → [worklet: auto-level, gate, de-esser]
  *     → EQ (mud cut, warmth, presence, air) → compressor → «Улучшить голос», «Привычный голос» → exciter
  *     → stereo doubler + room reverb → limiter → output
+ *
+ * Frozen: new DSP features land only in the C++ chain (native/aura_dsp.h — the module and AuraRender) from now on.
+ * This JS twin is kept only for the window without the module (and «Проба» where AuraRender is missing) until the
+ * native engine replaces it. With the module installed the graph is only the taps the window reads (see _build).
  */
 
 // Runs on the audio thread. Kept as a string so it loads from a Blob URL on file://.
@@ -311,15 +315,26 @@ class Engine {
     this.generation = 0; // grows on every start and stop: a stream taken from the graph (voiceStream) belongs to one of them
     this.onchange = null; // called after start and stop
     this.oncoach = null; // gets the microphone coach's measurements: 10 frames × [level, peak, under 60 Hz, 100-300 Hz] dB
+    this.lean = false; // module mode: no processing chain until a fallback «Проба» asks for one (see _build)
+    this.parked = false; // the microphone let go and the graph suspended, the voice still on (park, unpark)
+    this._micToken = 0; // every openMic and park() takes a new one: a microphone that arrives for an older one is let go
+    this.bypassed = false; // what setBypass last asked for: a chain built later starts from it
+    this.state = null; // the settings apply() last had, for a chain built later
   }
 
   get running() { return !!this.ctx; }
   get sampleMode() { return !!this.sampleSrc; }
+  // Parked with the graph suspended: its analysers keep the last moment they heard (a take playing wakes it, see _wake).
+  get asleep() { return this.parked && !!this.ctx && this.ctx.state !== 'running'; }
 
   // `system`: the voice is already processed inside the microphone by the APO module,
   // so nothing is sent to a virtual cable — the graph only meters and monitors.
-  async start(state, { test = false, system = false } = {}) {
+  // `parked` (system mode only): start without the microphone; unpark() opens it.
+  async start(state, { test = false, system = false, parked = false } = {}) {
     this.system = system;
+    this.lean = system;
+    this.parked = system && parked && !test; // set first: nothing opens the microphone of a parked start meanwhile (openMic)
+    this.bypassed = false;
     this._sink = undefined;
     const c = (this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 }));
     const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'application/javascript' }));
@@ -338,16 +353,20 @@ class Engine {
       osc.start();
       this.micSrc = g;
       g.connect(this.n.inGain);
-    } else {
+    } else if (!this.parked) {
       await this.openMic(state);
     }
-    // In system mode the context's own output is the monitor path (see _route): low latency, no <audio> element.
+    // In system mode the context's own output is the monitor path (see _route): low latency, no <audio> element —
+    // it is not even started there.
     if (system) this._route();
-    else await this.setOutput(test ? null : state.outputId || null);
-    this.audio.srcObject = this.n.msDest.stream;
-    await this.setMonitorDevice(state.monitorId);
-    this.audio.play().catch(() => {});
-    if (c.state !== 'running') await c.resume();
+    else {
+      await this.setOutput(test ? null : state.outputId || null);
+      this.audio.srcObject = this.n.msDest.stream;
+      await this.setMonitorDevice(state.monitorId);
+      this.audio.play().catch(() => {});
+    }
+    if (this.parked) await c.suspend();
+    else if (c.state !== 'running') await c.resume();
     this.generation++;
     this.onchange?.();
   }
@@ -357,6 +376,7 @@ class Engine {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     this.micSrc = null;
+    this.parked = false;
     this.audio.pause();
     this.audio.srcObject = null;
     const c = this.ctx;
@@ -367,6 +387,35 @@ class Engine {
       this.generation++;
       this.onchange?.();
     }
+  }
+
+  /** System mode, window in the tray: let go of the microphone and suspend the graph. The module needs neither — it
+   *  runs inside whichever program records from the microphone and reads settings.txt itself; this capture only feeds
+   *  the window's meters and the module's heartbeat. `running` stays true: the voice is still on. */
+  async park() {
+    if (!this.ctx || !this.system) return;
+    this._micToken++; // a microphone still on its way (unpark, another one picked) is let go when it arrives
+    if (this.parked) return;
+    this.parked = true;
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    this.micSrc?.disconnect();
+    this.micSrc = null;
+    if (!this.sampleMode) await this.ctx.suspend().catch(() => {});
+  }
+
+  /** Back from the tray: the microphone first, then the graph. Parked until the microphone is really open: nothing else
+   *  opens one meanwhile (openMic waits for this), and a failure, park() or stop() meanwhile leaves it parked, with no
+   *  stream. Throws what getUserMedia throws. */
+  async unpark(state) {
+    const c = this.ctx;
+    if (!c || !this.parked) return;
+    if (!(await this.openMic(state, true))) return; // let go meanwhile: parked on purpose again, or stopped
+    this.parked = false;
+    // Even when it reads running: a suspend still on its way (stopSample) must not win. Closed meanwhile (stop): not ours.
+    await c.resume().catch((err) => {
+      if (this.ctx === c) throw err;
+    });
   }
 
   /** The processed voice exactly as it goes to the "output to apps" device (silent while a sample plays), as a
@@ -387,30 +436,67 @@ class Engine {
     try { this.n.mainOut.disconnect(d); } catch {}
   }
 
+  _biquad(type, freq, q = 0.707) {
+    const b = this.ctx.createBiquadFilter();
+    b.type = type;
+    b.frequency.value = freq;
+    b.Q.value = q;
+    return b;
+  }
+
+  _gain(v = 1) {
+    const g = this.ctx.createGain();
+    g.gain.value = v;
+    return g;
+  }
+
+  _analyser(smooth) {
+    const a = this.ctx.createAnalyser();
+    a.fftSize = 1024;
+    a.smoothingTimeConstant = smooth;
+    return a;
+  }
+
+  // What the window reads and where the sound goes, with or without the chain: the microphone's level (anIn) and the
+  // coach right after the input gain, the outgoing level and spectrum (anOut) on `post`, and the output (mainOut: the
+  // virtual cable, or with the module the headphones of «Слышать себя» and «Проба»). The chain (_buildChain) runs from
+  // inGain to `post` through `wet`; `dry` is the untouched microphone beside it — «Оригинал», and with the module, where
+  // the voice is already processed in the microphone, the whole of the live path. So module mode builds no chain at all:
+  // the 1.1 s convolver, the pitch worklet, the compressors cost the window's audio thread nothing there.
   _build() {
     const c = this.ctx;
     const n = (this.n = {});
-    const biquad = (type, freq, q = 0.707) => {
-      const b = c.createBiquadFilter();
-      b.type = type;
-      b.frequency.value = freq;
-      b.Q.value = q;
-      return b;
-    };
-    const gain = (v = 1) => {
-      const g = c.createGain();
-      g.gain.value = v;
-      return g;
-    };
-    const analyser = (smooth) => {
-      const a = c.createAnalyser();
-      a.fftSize = 1024;
-      a.smoothingTimeConstant = smooth;
-      return a;
-    };
+    n.inGain = this._gain();
+    n.anIn = this._analyser(0.5);
+    n.coach = new AudioWorkletNode(c, 'voice-coach', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
+    n.coach.port.onmessage = (e) => this.oncoach?.(e.data);
+    n.coachSink = this._gain(0); // the coach only listens; this keeps the browser pulling it
+    n.dry = this._gain(this.lean ? 1 : 0);
+    n.post = this._gain();
+    n.anOut = this._analyser(0.82);
+    n.mainOut = this._gain(1);
 
-    n.inGain = gain();
-    n.anIn = analyser(0.5);
+    n.inGain.connect(n.anIn);
+    n.inGain.connect(n.coach).connect(n.coachSink).connect(c.destination);
+    n.inGain.connect(n.dry).connect(n.post);
+    n.post.connect(n.anOut);
+    n.post.connect(n.mainOut).connect(c.destination);
+    if (!this.system) {
+      // Without the module the context plays into the virtual cable, so the monitor has a way of its own: an <audio> element.
+      n.monOut = this._gain(0);
+      n.msDest = c.createMediaStreamDestination();
+      n.post.connect(n.monOut).connect(n.msDest);
+    }
+    if (!this.lean) this._buildChain();
+  }
+
+  // The JS twin of the module's chain, inGain → … → wet → post. Frozen: see the top of the file.
+  _buildChain() {
+    const c = this.ctx;
+    const n = this.n;
+    const biquad = (type, freq, q) => this._biquad(type, freq, q);
+    const gain = (v) => this._gain(v);
+
     n.hpf = biquad('highpass', 85);
     // Mains hum, as in the module: three notches (the mains frequency and two harmonics) right after the
     // low cut. Switched by a crossfade between the notched and the untouched path, so off is exactly off.
@@ -428,9 +514,6 @@ class Engine {
     n.compRef.attack.value = 0.008;
     n.compRef.release.value = 0.25;
     n.makeupRef = gain();
-    n.coach = new AudioWorkletNode(c, 'voice-coach', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });
-    n.coach.port.onmessage = (e) => this.oncoach?.(e.data);
-    n.coachSink = gain(0); // the coach only listens; this keeps the browser pulling it
     n.mic = Array.from({ length: 14 }, () => biquad('peaking', 1000, 1)); // microphone profile + the user's frequency equalizer, flat until used
     n.dyn = new AudioWorkletNode(c, 'voice-dynamics', {
       numberOfInputs: 1,
@@ -497,16 +580,8 @@ class Engine {
     n.limiter.attack.value = 0.001;
     n.limiter.release.value = 0.06;
     n.outGain = gain();
-    n.wet = gain(1);
-    n.dry = gain(0);
-    n.post = gain();
-    n.anOut = analyser(0.82);
-    n.mainOut = gain(1);
-    n.monOut = gain(0);
-    n.msDest = c.createMediaStreamDestination();
+    n.wet = gain(this.bypassed ? 0 : 1);
 
-    n.inGain.connect(n.anIn);
-    n.inGain.connect(n.coach).connect(n.coachSink).connect(c.destination);
     n.inGain.connect(n.hpf);
     n.hpf.connect(n.humDry).connect(n.humSum);
     n.hpf.connect(n.hum[0]).connect(n.hum[1]).connect(n.hum[2]).connect(n.humWet).connect(n.humSum);
@@ -530,10 +605,9 @@ class Engine {
     n.tone.connect(n.revIn).connect(n.revLp).connect(n.conv).connect(n.revGain).connect(n.master);
 
     n.master.connect(n.limiter).connect(n.outGain).connect(n.wet).connect(n.post);
-    n.inGain.connect(n.dry).connect(n.post);
-    n.post.connect(n.anOut);
-    n.post.connect(n.mainOut).connect(c.destination);
-    n.post.connect(n.monOut).connect(n.msDest);
+    // The untouched microphone beside the chain is open only while bypassed (it was the whole path until now in module mode).
+    n.dry.gain.cancelScheduledValues(0);
+    n.dry.gain.setValueAtTime(this.bypassed ? 1 : 0, c.currentTime);
   }
 
   _impulse(seconds) {
@@ -555,14 +629,23 @@ class Engine {
   /** Push every user-facing setting into the graph. */
   apply(state, instant = false, fx = null) {
     if (fx) this.fx = fx; // remembered: callers that only change a device do not have to know about voices
+    this.state = state;
     if (!this.n) return;
-    const voice = this.fx || {};
     const n = this.n;
     const t = this.ctx.currentTime;
     const set = (param, value) => (instant ? param.setValueAtTime(value, t) : param.setTargetAtTime(value, t, 0.03));
+    set(n.inGain.gain, dbToGain(state.inGain));
+    if (n.wet) this._applyChain(state, set, t);
+    this.monitor = state.monitor;
+    this.monitorId = state.monitorId || '';
+    this._route();
+  }
+
+  _applyChain(state, set, t) {
+    const voice = this.fx || {};
+    const n = this.n;
     const v = Object.fromEntries(Object.entries({ ...state.v, clean: state.g.clean }).map(([k, x]) => [k, x / 100]));
 
-    set(n.inGain.gain, dbToGain(state.inGain));
     set(n.outGain.gain, dbToGain(state.outGain));
 
     const mic = globalThis.eqBands?.() || { hp: 85, bands: [] }; // microphone profile + frequency equalizer, resolved in app.js
@@ -619,10 +702,6 @@ class Engine {
     for (const [name, scale] of [['fxring', 1], ['fxringmix', 0.01], ['fxdrive', 0.01], ['fxphone', 1], ['fxtrem', 1], ['fxtremdepth', 0.01], ['fxecho', 1], ['fxechofb', 0.01], ['fxechomix', 0.01], ['fxlp', 1]]) {
       p.get(name).setValueAtTime((voice[name] || 0) * scale, t);
     }
-
-    this.monitor = state.monitor;
-    this.monitorId = state.monitorId || '';
-    this._route();
   }
 
   _route() {
@@ -633,7 +712,6 @@ class Engine {
       // Nothing goes to a cable here, so the context plays straight into the headphones — the
       // shortest path the browser has — and is pointed at no device at all when nobody listens.
       this.n.mainOut.gain.setTargetAtTime(listen ? 1 : 0, t, 0.02);
-      this.n.monOut.gain.setTargetAtTime(0, t, 0.02);
       const want = listen ? this.monitorId || '' : null;
       if (want !== this._sink) {
         this._sink = want;
@@ -648,13 +726,21 @@ class Engine {
 
   /** Hold-to-compare: crossfade to the untouched microphone. */
   setBypass(on) {
-    if (!this.n) return;
+    this.bypassed = on;
+    if (!this.n?.wet) return; // no chain (module mode): the untouched microphone is the only path, and it stays open
     const t = this.ctx.currentTime;
     this.n.wet.gain.setTargetAtTime(on ? 0 : 1, t, 0.015);
     this.n.dry.gain.setTargetAtTime(on ? 1 : 0, t, 0.015);
   }
 
-  async openMic(state) {
+  // True once the new microphone is the one the graph hears; false when this call was let go (see `stale`).
+  // `unparking`: unpark() asks, the only one that opens a microphone while parked.
+  async openMic(state, unparking = false) {
+    const c = this.ctx;
+    if (!c || (this.parked && !unparking)) return false; // parked: unpark() opens it
+    const token = ++this._micToken;
+    // Stopped, parked or asked again while Windows was opening it: the answer belongs to nobody now.
+    const stale = () => this.ctx !== c || token !== this._micToken;
     const constraints = (id) => ({
       audio: {
         deviceId: id ? { exact: id } : undefined,
@@ -667,16 +753,27 @@ class Engine {
     });
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia(constraints(state.inputId));
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints(state.inputId));
+      } catch (err) {
+        if (!state.inputId || stale()) throw err;
+        stream = await navigator.mediaDevices.getUserMedia(constraints(null)); // saved mic is gone
+      }
     } catch (err) {
-      if (!state.inputId) throw err;
-      stream = await navigator.mediaDevices.getUserMedia(constraints(null)); // saved mic is gone
+      if (stale()) return false; // nobody waits for this one any more
+      throw err;
+    }
+    // Let go at once, or the microphone stays lit with nothing reading it.
+    if (stale()) {
+      stream.getTracks().forEach((t) => t.stop());
+      return false;
     }
     this.stream?.getTracks().forEach((t) => t.stop());
     this.micSrc?.disconnect();
     this.stream = stream;
     this.micSrc = this.ctx.createMediaStreamSource(stream);
     if (!this.sampleMode) this.micSrc.connect(this.n.inGain);
+    return true;
   }
 
   /** Where the processed voice goes (the virtual cable). No device → silent sink, never the speakers. */
@@ -715,6 +812,11 @@ class Engine {
 
   playSample() {
     if (!this.sampleBuf || !this.n) return;
+    // The take through the window's own chain (AuraRender is missing): module mode builds it now, at the settings of the moment.
+    if (!this.n.wet) {
+      this._buildChain();
+      this.apply(this.state, true);
+    }
     this.micSrc?.disconnect();
     const s = this.ctx.createBufferSource();
     s.buffer = this.sampleBuf;
@@ -724,6 +826,13 @@ class Engine {
     this._sampleT0 = this.ctx.currentTime;
     this.sampleSrc = s;
     this._route();
+    this._wake();
+  }
+
+  // A take needs no microphone: parked (the microphone would not come back), it wakes the graph to be heard at all.
+  // stopSample puts it back to sleep.
+  _wake() {
+    if (this.parked || this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }
 
   // A buffer that is already processed (rendered by the module's own chain): straight to the
@@ -747,6 +856,7 @@ class Engine {
     this._sampleT0 = this.ctx.currentTime - offset;
     this.sampleSrc = s;
     this._route();
+    this._wake();
   }
 
   stopSample() {
@@ -757,6 +867,7 @@ class Engine {
     if (this.n) {
       this.micSrc?.connect(this.n.inGain);
       this._route();
+      if (this.parked) this.ctx.suspend().catch(() => {}); // no microphone to go back to: asleep again, as park() left it
     }
   }
 
@@ -769,11 +880,15 @@ class Engine {
 
   meters() {
     if (!this.n) return null;
+    if (this.asleep) { // what the analysers still hold is from before: report the silence it really is
+      this._freq.fill(0);
+      return { in: gainToDb(0), out: gainToDb(0), reduction: 0, spectrum: this._freq };
+    }
     this.n.anOut.getByteFrequencyData(this._freq);
     return {
       in: this._level(this.n.anIn),
       out: this._level(this.n.anOut),
-      reduction: this.n.comp.reduction,
+      reduction: this.n.comp ? this.n.comp.reduction : 0, // no chain, no compressor: module mode
       spectrum: this._freq,
     };
   }

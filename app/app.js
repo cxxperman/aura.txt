@@ -3,6 +3,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const TEST = new URLSearchParams(location.search).has('test');
 const PROBE = new URLSearchParams(location.search).has('probe');
 const DATA = new URLSearchParams(location.search).get('data'); // dev only: worst-case fixtures, see dev-fixtures.js
+const LAUNCHED_HIDDEN = new URLSearchParams(location.search).has('hidden'); // started with Windows, straight into the tray
 // Windows 11 draws Mica behind the window: the page leaves its own background off (see «Windows 11» in style.css)
 if (new URLSearchParams(location.search).has('mica')) document.documentElement.classList.add('mica');
 let fixture = null;
@@ -191,16 +192,53 @@ const flushSave = () => {
   clearTimeout(saveTimer);
   saveTimer = 0;
   localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  queueMirror();
 };
 const save = () => {
   if (TEST || PROBE || DATA) return;
   if (!saveTimer) saveTimer = setTimeout(flushSave, 300);
 };
-addEventListener('pagehide', () => saveTimer && flushSave());
+addEventListener('pagehide', () => {
+  if (saveTimer) flushSave();
+  if (mirrorTimer) mirrorNow(); // best effort: the app may be on its way out
+});
 
 const engine = new Engine();
 let devices = [];
 let busy = false;
+// Up here, not in «The microphone in the tray»: tellPartyDiscord() reads them, and it first runs before that section does.
+let namesLocked = false; // device names still hidden: launched into the tray with the module (boot)
+let namesUnlocked = null; // namesNow() in progress or done
+
+/* ───────── Settings mirror ─────────
+ * aura.txt is moving to a new shell, and localStorage stays behind with Chromium. So every save is also handed to the
+ * main process, which keeps state.json in the profile folder (%APPDATA%\Aura) for the next version to carry over: the
+ * state, every other localStorage key, and the devices by name — their ids are salted per origin and mean nothing
+ * there, the labels are what it matches by. Debounced: a slider drag saves many times a second. */
+const MIRROR_DEVICES = { input: ['inputId', 'audioinput'], output: ['outputId', 'audiooutput'], monitor: ['monitorId', 'audiooutput'], partyCable: ['partyCableId', 'audiooutput'] };
+let mirrorTimer = 0;
+let mirrorReady = false; // boot() sets it once the device list is in: before that every label would be missing
+function mirrorNow() {
+  clearTimeout(mirrorTimer);
+  mirrorTimer = 0;
+  if (!mirrorReady || TEST || PROBE || DATA || !window.auraSystem?.mirrorState) return;
+  const other = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key !== STORE_KEY) other[key] = localStorage.getItem(key);
+    }
+  } catch {}
+  const named = {};
+  for (const [name, [key, kind]] of Object.entries(MIRROR_DEVICES)) {
+    const id = state[key] ?? null;
+    named[name] = { id, label: (id && devices.find((d) => d.kind === kind && d.deviceId === id)?.label) || '' };
+  }
+  window.auraSystem.mirrorState(JSON.stringify({ state, other, devices: named })).catch(() => {});
+}
+function queueMirror() {
+  if (!mirrorTimer) mirrorTimer = setTimeout(mirrorNow, 1000);
+}
 
 /* ───────── System module (APO inside the microphone) ─────────
  * When it is installed, Windows itself runs the voice chain inside the microphone,
@@ -306,6 +344,7 @@ async function pollSystem() {
   }
   renderSystem();
   if (engine.running && !recording && !tuning && performance.now() > statusHold) liveStatus();
+  syncMic(); // whatever needs the microphone in the tray may have started or ended since (see «The microphone in the tray»)
 }
 
 async function restartEngine() {
@@ -320,8 +359,9 @@ function renderSystem() {
   card.hidden = !sys.available && !sys.installed;
   if (card.hidden) return;
 
-  // Give Windows a few seconds to load the module before calling it a failure.
-  const silent = sys.installed && (startFailed || (engine.running && !engine.sampleMode && !sys.alive && Date.now() - onSince > 6000));
+  // Give Windows a few seconds to load the module before calling it a failure. Parked in the tray, Aura holds no capture
+  // of its own: with no other program on the microphone the module is not running, and that is no failure.
+  const silent = sys.installed && (startFailed || (engine.running && !engine.parked && !engine.sampleMode && !sys.alive && Date.now() - onSince > 6000));
   // An older install in the legacy slot of a microphone with the maker's own effects: Windows skips it.
   const misplaced = !!sys.misplaced && !sys.alive;
   let title, text, action, alternative = false;
@@ -351,7 +391,8 @@ function renderSystem() {
     alternative = true;
   } else {
     title = 'aura.txt встроена в микрофон';
-    text = sys.alive ? 'Модуль работает. Голос остаётся обработанным, даже когда это окно закрыто.' : 'Включите сферу, чтобы проверить, что модуль работает.';
+    text = micLost() ? 'Микрофон сейчас не открывается этому окну — проверьте, что он подключён и не занят другой программой.'
+      : sys.alive ? 'Модуль работает. Голос остаётся обработанным, даже когда это окно закрыто.' : 'Включите сферу, чтобы проверить, что модуль работает.';
     action = 'Убрать';
   }
   renderVoices();
@@ -430,6 +471,12 @@ function liveStatus() {
   if (!engine.running) return setStatus('Нажмите на сферу, чтобы включить');
   if (engine.sampleMode) return setStatus('Играет проба — настраивайте звук');
   const c = engine.ctx;
+  // Parked (see «The microphone in the tray»): with the window open the microphone would not come back to it; in the tray
+  // with no program on the microphone the module is idle, not broken. Shown and on its way back: as usual below.
+  if (sys.installed && engine.parked) {
+    if (micLost()) return setStatus(sys.alive ? 'В эфире · модуль работает, но микрофон не открывается этому окну' : 'В эфире · микрофон не открывается этому окну');
+    if (!sys.alive && !micWanted()) return setStatus('В эфире · модуль включится, как только микрофон возьмёт программа');
+  }
   // +12 ms: look-ahead of the compressor and the limiter.
   if (sys.installed) return setStatus(sys.alive ? `В эфире · встроено в микрофон, ${latencyText()}` : 'В эфире · жду ответа модуля…');
   const ms = Math.round((c.baseLatency + (c.outputLatency || 0)) * 1000 + 12);
@@ -454,7 +501,9 @@ async function setPower(on) {
   try {
     if (on && !engine.running) {
       setStatus('Запускаю…');
-      await engine.start(state, { test: TEST, system: sys.installed });
+      // Switched on in the tray with the module (autostart, a hotkey): the microphone waits for the window (see micWanted).
+      const parked = sys.installed && !TEST && !micWanted();
+      await engine.start(state, { test: TEST, system: sys.installed, parked });
       onSince = Date.now();
       startFailed = false;
       syncBypass();
@@ -476,6 +525,7 @@ async function setPower(on) {
   pushSystem();
   renderPower();
   renderSystem();
+  syncMic(); // the window may have been shown or hidden while this was starting
 }
 /* ───────── core.txt: the shared settings page ─────────
  * The dev.txt launcher shows the everyday settings of every app on one page. Aura describes its
@@ -607,6 +657,7 @@ async function runHubCommand(name, args) {
       if (partyRole) throw new Error('сначала выйдите из пати по коду');
       if (!partyDiscordNow.available) throw new Error('режим недоступен');
       if (where === 'browser') {
+        await namesNow(); // launched into the tray: the cable is found by its name
         await partyCableFind();
         if (!partyCableNow.id) throw new Error('нет виртуального кабеля');
       }
@@ -1014,6 +1065,8 @@ for (const id of ['auto', 'mute', 'monitor']) {
     save();
     applyAll();
     if (id === 'mute') reportToTray();
+    // Hearing oneself needs the capture even in the tray (the hub can switch it there); switched on, a person is asking.
+    if (id === 'monitor') syncMic(box.checked);
   });
 }
 
@@ -1048,6 +1101,7 @@ async function refreshDevices() {
   fillSelect($('#outputId'), outputs, state.outputId, 'Не выбран');
   fillSelect($('#monitorId'), outputs, state.monitorId, 'Системные по умолчанию');
   renderRoute();
+  queueMirror(); // the names the next version matches devices by may be new
 }
 
 function renderRoute() {
@@ -1072,7 +1126,8 @@ function renderRoute() {
 $('#inputId').addEventListener('change', async (e) => {
   state.inputId = e.target.value;
   save();
-  if (engine.running && !TEST) await engine.openMic(state).catch(() => setStatus('Не удалось открыть этот микрофон', true));
+  // With the module the microphone opens in turn with the tray's own opening and letting go (micSwitch), never beside it.
+  if (engine.running && !TEST) await (sys.installed ? micSwitch() : engine.openMic(state)).catch(() => setStatus('Не удалось открыть этот микрофон', true));
   partyDevices();
   partyCableSync(); // кабель пати берёт тот же микрофон
 });
@@ -1091,7 +1146,10 @@ $('#monitorId').addEventListener('change', async (e) => {
   engine.apply(state);
   partyDevices();
 });
-navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
+navigator.mediaDevices.addEventListener('devicechange', () => {
+  refreshDevices();
+  micPlugged();
+});
 
 document.addEventListener('change', (e) => {
   if (e.target.tagName === 'SELECT') e.target.title = e.target.selectedOptions[0]?.textContent || '';
@@ -1227,6 +1285,12 @@ sampleBtn.addEventListener('click', async () => {
   } else {
     recording = true;
     renderSample();
+    await syncMic(true); // shown from the tray a moment ago: the microphone may still be on its way back
+    if (!engine.running || engine.parked) { // still parked: the microphone would not open (micApply said why)
+      recording = false;
+      pushSystem(); // a push meanwhile (a slider, a hotkey) went out with the module stepped aside for this recording
+      return renderSample();
+    }
     if (sys.installed) {
       // Record the raw microphone: the module steps aside, then the sample is auditioned through the in-app chain.
       pushSystem();
@@ -2086,6 +2150,7 @@ function showTab(name) {
   for (const page of document.querySelectorAll('.page')) page.hidden = page.dataset.page !== name;
   try {
     localStorage.setItem('aura.tab', name);
+    queueMirror();
   } catch {}
   if (name === 'setup') loadCaptureDevices();
   if (name === 'effects') renderVoices();
@@ -2239,7 +2304,7 @@ let tuning = false;
 async function listen(seconds, label, tick) {
   const levels = [];
   const end = performance.now() + seconds * 1000;
-  while (performance.now() < end) {
+  while (performance.now() < end && engine.running) { // switched off meanwhile: nothing left to hear
     setStatus(`${label} · ${Math.ceil((end - performance.now()) / 1000)}`);
     const m = engine.meters();
     if (m && m.in > -100) levels.push(m.in - state.inGain); // the raw microphone, before our own gain
@@ -2254,32 +2319,62 @@ tuneBtn.addEventListener('click', async () => {
   if (tuning || recording || !engine.running || engine.sampleMode) return;
   tuning = true;
   tuneBtn.classList.add('live');
+  await syncMic(true); // shown from the tray a moment ago: the microphone may still be on its way back
+  if (!engine.running || engine.parked) { // still parked: the microphone would not open (micApply said why)
+    tuning = false;
+    return tuneBtn.classList.remove('live');
+  }
+  // Switched off, restarted or moved to another microphone while it listens (the orb, the power hotkey, Settings): what
+  // it heard is not one microphone's, or there is nothing left to record.
+  const stream = engine.stream;
+  const gone = () => !engine.running || engine.stream !== stream;
+  let quiet = null, talk = null, noise, levels, speech, room, eq, take = null;
+  let heard = false;
   holdingOriginal = true; // measure the untouched microphone
   pushSystem();
-  await new Promise((r) => setTimeout(r, 400));
-
-  const quiet = spectrumMeter(16384); // fine enough to tell mains hum from rumble
-  const noise = percentile(await listen(3, 'Помолчите три секунды — слушаю комнату', () => quiet.grab()), 0.5);
-  const talk = spectrumMeter();
-  // The speech is also kept as a recording: it becomes the before/after at the end.
-  const rec = new MediaRecorder(engine.stream);
-  const chunks = [];
-  rec.ondataavailable = (e) => chunks.push(e.data);
-  const recorded = new Promise((r) => (rec.onstop = r));
-  rec.start();
-  const levels = await listen(8, 'Говорите как обычно — расскажите, что делали сегодня', (db) => db > noise + 12 && talk.grab()); // only while the voice is there
-  rec.stop();
-  await recorded;
-  const speech = percentile(levels, 0.8);
-  const room = quiet.done();
-  const eq = measuredEq(talk.done(), room);
-  let take = null;
+  // Whatever ends the listening early — a stop, a failure — must not leave the module held on the untouched microphone
+  // (holdingOriginal) or the button blocked (tuning): the finally below lets both go on every way out.
   try {
-    take = await decodeMono(new Blob(chunks, { type: rec.mimeType }));
-  } catch {}
-  holdingOriginal = false;
-  tuning = false;
-  tuneBtn.classList.remove('live');
+    await new Promise((r) => setTimeout(r, 400));
+    if (gone()) return;
+    quiet = spectrumMeter(16384); // fine enough to tell mains hum from rumble
+    noise = percentile(await listen(3, 'Помолчите три секунды — слушаю комнату', () => quiet.grab()), 0.5);
+    if (gone()) return;
+    talk = spectrumMeter();
+    // The speech is also kept as a recording: it becomes the before/after at the end.
+    const rec = new MediaRecorder(engine.stream);
+    const chunks = [];
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    const recorded = new Promise((r) => (rec.onstop = r));
+    rec.start();
+    levels = await listen(8, 'Говорите как обычно — расскажите, что делали сегодня', (db) => db > noise + 12 && talk.grab()); // only while the voice is there
+    if (rec.state !== 'inactive') rec.stop(); // a microphone let go meanwhile has stopped it already
+    await recorded;
+    if (gone()) return;
+    speech = percentile(levels, 0.8);
+    room = quiet.done();
+    eq = measuredEq(talk.done(), room);
+    try {
+      take = await decodeMono(new Blob(chunks, { type: rec.mimeType }));
+    } catch {}
+    heard = true;
+  } catch (err) {
+    console.error('auto-setup failed:', err?.name, err?.message);
+  } finally {
+    holdingOriginal = false;
+    tuning = false;
+    tuneBtn.classList.remove('live');
+    if (!heard) {
+      for (const meter of [quiet, talk]) {
+        try { meter?.done(); } catch {} // still on the graph it was put on, if that graph is still there
+      }
+      pushSystem(); // the module processes the voice again
+      syncMic(); // in the tray, the microphone may go now
+      if (engine.running) flash('Автонастройка прервалась. Попробуйте ещё раз.', true);
+      else liveStatus();
+    }
+  }
+  if (!heard) return;
 
   if (speech < noise + 6) {
     pushSystem();
@@ -2448,7 +2543,7 @@ function drawSpectrum(now) {
   }
   specCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   specCtx.clearRect(0, 0, box.width, box.height);
-  if (!engine.running || !engine.n) return specLevel.fill(-100);
+  if (!engine.running || !engine.n || engine.asleep) return specLevel.fill(-100); // asleep: the analyser holds the past
   if (!specAn || specAn.context !== engine.ctx) {
     specAn = engine.ctx.createAnalyser();
     specAn.fftSize = 4096;
@@ -2653,6 +2748,11 @@ const takeBtn = $('#takeBtn');
 let take = null;
 takeBtn.addEventListener('click', async () => {
   if (take) return take.rec.stop();
+  if (sys.installed && engine.running && !engine.stream) {
+    await syncMic(true); // shown from the tray a moment ago: the microphone is on its way back (this waits for it)
+    if (take) return;
+    if (engine.running && !engine.stream) return (filesNote.textContent = 'Микрофон сейчас не открывается — проверьте, что он подключён и не занят другой программой.');
+  }
   if (!engine.running || !engine.stream) return (filesNote.textContent = 'Сначала включите сферу: дубль пишется с включённого микрофона.');
   const rec = new MediaRecorder(engine.stream);
   const chunks = [];
@@ -2707,6 +2807,7 @@ async function setAiLive(on) {
   aiLiveOn = on;
   box.checked = on;
   pushSystem();
+  syncMic(); // the live voice keeps the capture in the tray
 }
 $('#aiLive').addEventListener('change', (e) => setAiLive(e.target.checked));
 // How the conversion is keeping up, while it runs.
@@ -3086,6 +3187,7 @@ async function partyStop(note = '') {
   await partyRtc?.destroy();
   partyRtc = null;
   partyRole = null;
+  syncMic();
   partyPeople.clear();
   partyVoice.srcObject = null;
   renderPartyNet();
@@ -3141,6 +3243,7 @@ async function startPartyHost() {
     return res;
   }
   partyRole = 'host';
+  syncMic(); // a party keeps the capture in the tray (see «The microphone in the tray»)
   partyCodeNow = res.code;
   partyRtc = newPartyRtc();
   partyRtc.setSource(partyStream);
@@ -3163,6 +3266,7 @@ $('#partyJoin').addEventListener('click', async () => {
   partyRtc = newPartyRtc();
   await partyRtc.asGuest(mic);
   partyRole = 'guest';
+  syncMic(); // a party keeps the capture in the tray (see «The microphone in the tray»)
   const res = await window.auraSystem.partyJoin($('#partyCode').value, name);
   if (res.error) {
     mic.getTracks().forEach((t) => t.stop());
@@ -3228,6 +3332,7 @@ async function setPartyOn(on) {
   if (!state.party) { partyAppPid = 0; await window.auraSystem.partyCaptureStop(); stopPartyCapture(); await window.auraSystem.partyClose(); if (partyRole) await partyStop(); }
   applyPartySwitch();
   pushSystem();
+  syncMic(); // with «Пати через Discord» on, the party keeps the capture in the tray (see «The microphone in the tray»)
   await tellPartyDiscord(); // режим Discord работает, только пока раздел включён
   publishHubState();
 }
@@ -3241,6 +3346,7 @@ const PARTY_WHERE = ['window', 'browser'];
 let partyDiscordNow = { available: false, on: false, site: false, found: false, hearing: false }; // что сообщил main.js
 const partyPreloadWanted = () => !!(state.party && state.partyDiscord && state.partyDiscordWhere === 'window');
 async function tellPartyDiscord() {
+  if (state.party && state.partyDiscord) await namesNow(); // launched into the tray: the cable is found by its name
   await partyCableFind();
   const on = !!(state.party && state.partyDiscord);
   const s = await window.auraSystem?.partyDiscordMode?.(on, state.partyDiscordWhere, !!partyCableNow.id);
@@ -3298,6 +3404,7 @@ async function setPartyDiscord(on) {
   if (on && !partyDiscordNow.available) throw new Error('режим недоступен');
   state.partyDiscord = !!on;
   save();
+  syncMic(); // a party keeps the capture in the tray (see «The microphone in the tray»)
   await tellPartyDiscordRemade();
   publishHubState();
 }
@@ -3635,13 +3742,146 @@ let lastFrame = 0;
 let orbSettled = false;
 // Told by the main process. With background throttling off (the audio needs that), Chromium keeps
 // reporting the page as visible in the tray, so document.hidden cannot be trusted.
-let windowVisible = true;
+let windowVisible = !LAUNCHED_HIDDEN;
 let rafId = 0;
 function setWindowVisible(visible) {
   if (visible === windowVisible) return;
   windowVisible = visible;
   cancelAnimationFrame(rafId);
   if (visible) rafId = requestAnimationFrame(frame);
+  clearTimeout(parkTimer);
+  if (visible) syncMic(true).then(unlockDeviceNames);
+  else {
+    hiddenAt = performance.now();
+    parkTimer = setTimeout(syncMic, PARK_AFTER + 50);
+  }
+}
+// Listened for here, not in boot(): the first show can come before boot() gets that far.
+window.auraSystem?.onCommand?.((name, arg) => name === 'visible' && setWindowVisible(!!arg));
+
+/* ───────── The microphone in the tray ─────────
+ * With the module installed the voice is processed inside the microphone, in whichever program records from it, and the
+ * module reads its settings itself: this window's own capture only feeds its meters and the module's status. So with
+ * the window hidden Aura lets go of the microphone and suspends its graph — no lit microphone indicator, no audio
+ * thread, no sleep held off — unless something needs that capture right now; shown again, it takes the microphone back
+ * in a few hundred ms. Without the module the window's chain is the processing, and the microphone always stays. */
+const PARK_AFTER = 1500; // ms hidden before letting go: a quick minimise and restore does not blink the indicator
+let hiddenAt = -Infinity; // launched into the tray: hidden all along, the microphone waits for the first show
+let parkTimer = 0;
+let micChain = Promise.resolve();
+// The microphone would not come back (unplugged, taken exclusively by another program): the voice stays on — the module
+// does not need this capture — and the 2-second poll tries again no sooner than UNPARK_RETRY later. A show, a sample,
+// a take or auto-setup try at once.
+const UNPARK_RETRY = 10000;
+let unparkFailedAt = -Infinity;
+let micLostIn = 0; // engine.generation in which the microphone last would not come back; 0 once it has, or once in the tray
+// The window is open (or something needs the capture) and the microphone would not come back: not the idle tray.
+// liveStatus and renderSystem say so in words of their own.
+function micLost() {
+  return engine.running && engine.parked && micLostIn === engine.generation && micWanted();
+}
+// What needs Aura's own capture even in the tray: «Слышать себя», a sample playing, a recording (a sample or a take),
+// auto-setup, the live AI voice, a party.
+function micNeeded() {
+  return !!(state.monitor || engine.sampleMode || recording || take || tuning || aiLiveOn || partyRole || (state.party && state.partyDiscord));
+}
+function micWanted() {
+  return windowVisible || performance.now() - hiddenAt < PARK_AFTER || micNeeded();
+}
+// One at a time: a show and a hide in quick succession must not race each other to the microphone.
+// `retry`: a person is asking for the microphone right now, so an earlier failure does not hold the attempt back.
+// Cleared when its turn comes, not now: an attempt still failing ahead of it would set the wait again (a microphone
+// plugged in while the last one was failing must not wait UNPARK_RETRY).
+function syncMic(retry = false) {
+  const run = () => {
+    if (retry) unparkFailedAt = -Infinity;
+    return micApply(retry);
+  };
+  micChain = micChain.then(run, run);
+  return micChain;
+}
+// `asked`: a person waits on this attempt (a show, a button, another microphone picked), so a failure is told even when
+// it has been told before; the poll's own retries only keep the status lines (liveStatus, renderSystem) current.
+async function micApply(asked = false) {
+  if (!engine.running || !sys.installed || TEST || busy) return; // setPower settles it when it is done
+  const want = micWanted();
+  let recovered = false;
+  if (want && engine.parked) {
+    if (performance.now() - unparkFailedAt < UNPARK_RETRY) return;
+    const generation = engine.generation;
+    onSince = Date.now(); // before the wait: renderSystem must not call the module silent while Windows opens the microphone
+    try {
+      await engine.unpark(state);
+    } catch (err) {
+      if (!engine.running || engine.generation !== generation) return; // stopped or restarted meanwhile: that start settles the microphone itself
+      // Not the failed start of setPower: the voice is on and the module keeps processing it for every program; only the
+      // window's own capture (meters, coach, «Слышать себя») is missing. Nothing is switched off and nothing is saved.
+      console.error('microphone did not come back:', err?.name, err?.message);
+      unparkFailedAt = performance.now();
+      const told = micLostIn === generation;
+      micLostIn = generation;
+      // That the module keeps working only while it is seen to: unplugged, or taken exclusively, it does not run at all.
+      if (asked || !told) flash(sys.alive ? 'Микрофон сейчас не открывается этому окну — модуль в микрофоне продолжает работать' : 'Микрофон сейчас не открывается этому окну', 'warn');
+      renderSystem();
+      return;
+    }
+    if (engine.generation !== generation || engine.parked) return; // let go meanwhile: whatever did it settles the rest
+    recovered = micLostIn === generation; // the warning about it may still be up: it goes at once
+    micLostIn = 0;
+    onSince = Date.now(); // the module gets its few seconds to answer again (renderSystem)
+    coach.reset();
+    renderCoach(null);
+  } else if (!want && !engine.parked) {
+    await engine.park();
+    // Its last hint was about a microphone the window no longer hears: nothing would update or clear it while parked.
+    coach.reset();
+    renderCoach(null);
+  } else {
+    if (!want) micLostIn = 0; // in the tray on purpose now: nothing is missing there
+    return;
+  }
+  renderSystem();
+  if (recovered || performance.now() > statusHold) liveStatus();
+}
+// Another microphone picked: it opens in turn with micApply, never beside a park or an unpark. Parked, it is simply the
+// one unpark opens, at once: a person picking it is asking now, even if the opening it waited for has just failed.
+// Rejects as openMic does.
+function micSwitch() {
+  const run = () => {
+    if (!engine.running) return;
+    if (!engine.parked) return engine.openMic(state);
+    unparkFailedAt = -Infinity;
+    return micApply(true);
+  };
+  micChain = micChain.then(run, run);
+  return micChain;
+}
+// A device plugged in or out: a microphone that would not come back may be there now, so the window does not wait
+// UNPARK_RETRY for it.
+function micPlugged() {
+  if (engine.parked && micWanted()) syncMic(true);
+}
+// Device names stay hidden until the microphone has been opened once; launched into the tray with the module, boot()
+// leaves that to the first show, or to whatever needs them sooner (namesNow).
+async function unlockDeviceNames() {
+  if (!namesLocked || !windowVisible) return;
+  await namesNow();
+  tellPartyDiscord();
+}
+// The names right away, shown or not: in the tray the party cable is found by its name (tellPartyDiscord, party.discord).
+function namesNow() {
+  if (!namesLocked) return namesUnlocked;
+  namesLocked = false;
+  return (namesUnlocked = (async () => {
+    if (!engine.stream) await probeMic(); // the engine's own capture, once open, has unlocked them already
+    await refreshDevices();
+  })());
+}
+async function probeMic() {
+  try {
+    const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+    probe.getTracks().forEach((t) => t.stop());
+  } catch {}
 }
 function frame(now) {
   rafId = requestAnimationFrame(frame);
@@ -3813,17 +4053,22 @@ async function boot() {
   showEqTab(state.eqTab);
   renderFit();
   renderPower();
-  rafId = requestAnimationFrame(frame);
+  cancelAnimationFrame(rafId); // a show that came first has started the loop already
+  if (windowVisible) rafId = requestAnimationFrame(frame);
 
   if (!TEST) {
-    // Device names are hidden until the microphone has been opened once.
-    try {
-      const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
-      probe.getTracks().forEach((t) => t.stop());
-    } catch {}
+    // Device names are hidden until the microphone has been opened once. Launched with Windows into the tray with the
+    // module installed, even that waits for the window (unlockDeviceNames) — unless «Пати через Discord» is on: its cable
+    // is found by name in the tray too.
+    const first = LAUNCHED_HIDDEN && window.auraSystem ? await window.auraSystem.status().catch(() => null) : null;
+    const trayNeedsNames = state.party && state.partyDiscord;
+    if (first?.installed && first.visible === false && !windowVisible && !trayNeedsNames) namesLocked = true; // not shown meanwhile either
+    else await probeMic();
   }
   await refreshDevices();
   tellPartyDiscord(); // имена устройств теперь видны: кабель пати находится по имени
+  mirrorReady = true;
+  mirrorNow(); // the copy for the next version, once at every start (see «Settings mirror»)
   await pollSystem();
   renderMic();
   await loadCaptureDevices(); // the microphone's name picks its profile
@@ -3831,7 +4076,6 @@ async function boot() {
   setInterval(pollSystem, 2000);
   startHubSettings();
   window.auraSystem?.onCommand((name, arg) => {
-    if (name === 'visible') setWindowVisible(!!arg);
     if (name === 'power') setPower(!engine.running);
     if (name === 'preset') selectPreset(arg);
     if (name === 'voice') selectVoice(arg === state.fx ? 'none' : arg); // the same key again switches it off

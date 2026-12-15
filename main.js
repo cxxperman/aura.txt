@@ -79,7 +79,8 @@ function createWindow() {
   // Chromium remembers the zoom per profile, so dev runs always set it — back to 1 unless asked otherwise.
   if (devRun) win.webContents.once('did-finish-load', () => win.webContents.setZoomFactor(zoomArg ? Number(zoomArg.slice('--zoom='.length)) : 1));
   win.loadFile(path.join(__dirname, 'app', 'index.html'), {
-    query: { ...(testMode ? { test: '1' } : probeMode ? { probe: '1' } : {}), ...(tabArg ? { tab: tabArg.slice('--tab='.length) } : {}), ...(devRun && dataArg ? { data: dataArg.slice('--data='.length) } : {}), ...(mica ? { mica: '1' } : {}) },
+    // hidden: started into the tray — with the module installed the page leaves the microphone alone until it is shown
+    query: { ...(testMode ? { test: '1' } : probeMode ? { probe: '1' } : {}), ...(tabArg ? { tab: tabArg.slice('--tab='.length) } : {}), ...(devRun && dataArg ? { data: dataArg.slice('--data='.length) } : {}), ...(mica ? { mica: '1' } : {}), ...(startHidden ? { hidden: '1' } : {}) },
   });
   win.once('ready-to-show', () => {
     if (!startHidden && !shotArg) win.show();
@@ -361,6 +362,61 @@ ipcMain.handle('system:devices', () => {
       }
     });
   });
+});
+
+/* ───── Settings mirror for the next version ─────
+ * The window keeps its settings in localStorage, which only Chromium reads. Every save also arrives here and goes to
+ * state.json in the profile folder (%APPDATA%\Aura), so the next aura.txt — a new shell with storage of its own — can
+ * carry them over. Device ids are salted per origin and mean nothing there: it matches devices by their labels. */
+const STATE_MIRROR_MAX = 1000000; // characters; a real state is a few kB, a big soundboard some tens
+const STATE_MIRROR_DEVICES = ['input', 'output', 'monitor', 'partyCable']; // what app.js names (MIRROR_DEVICES there)
+const stateMirrorFile = () => path.join(app.getPath('userData'), 'state.json');
+ipcMain.handle('state:mirror', (e, text) => {
+  if (!win || win.isDestroyed() || e?.sender !== win.webContents) return false; // Aura's own window only, never the party window's pages
+  if (typeof text !== 'string' || text.length > STATE_MIRROR_MAX) return false;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!isObject(data) || !isObject(data.state)) return false;
+  const own = (o, key) => (Object.hasOwn(o, key) ? o[key] : undefined);
+  // No prototype: a key such as "__proto__" (the page's localStorage is anyone's) stays a plain key.
+  const other = Object.create(null);
+  if (isObject(data.other)) for (const [key, value] of Object.entries(data.other)) if (typeof value === 'string') other[key] = value;
+  const devices = Object.create(null);
+  if (isObject(data.devices)) {
+    for (const key of STATE_MIRROR_DEVICES) {
+      const d = own(data.devices, key);
+      if (isObject(d)) devices[key] = { id: typeof d.id === 'string' ? d.id.slice(0, 200) : null, label: typeof d.label === 'string' ? d.label.slice(0, 300) : '' };
+    }
+  }
+  const file = stateMirrorFile();
+  // Started into the tray, the page may not see device names yet: a label known before for the same id is kept.
+  try {
+    const before = own(JSON.parse(fs.readFileSync(file, 'utf8')), 'devices');
+    if (isObject(before)) {
+      for (const [key, d] of Object.entries(devices)) {
+        const was = own(before, key);
+        if (!d.label && d.id && isObject(was) && was.id === d.id && typeof was.label === 'string') d.label = was.label.slice(0, 300);
+      }
+    }
+  } catch {}
+  // Write-then-rename: the next version never reads a half-written file, and a failed write leaves no .tmp behind.
+  const tmp = file + '.tmp';
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify({ format: 1, app: app.getVersion(), savedAt: new Date().toISOString(), state: data.state, other, devices }, null, 2));
+    fs.renameSync(tmp, file);
+    return true;
+  } catch {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {}
+    return false;
+  }
 });
 
 /* ───── Rendering recordings through the module's own chain (native/render.cpp) ─────

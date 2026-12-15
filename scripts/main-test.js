@@ -497,6 +497,41 @@ Module._load = function (request, parent) {
   eq('старой нет — ничего', [plan([curRow]), plan([])], [NOTHING, NOTHING]);
   eq('отметка без записи в Run — не трогается', plan([curRow], [['electron.app.Aura', 'REG_BINARY', '02']]), NOTHING);
 
+  // зеркало настроек для следующей версии: state.json в папке профиля (здесь — временной), запись через .tmp и переименование
+  const stateFile = path.join(userData, 'state.json');
+  const fromWin = { sender: win.webContents }; // зовёт только главное окно
+  const mirror = (o) => handles['state:mirror'](fromWin, typeof o === 'string' ? o : JSON.stringify(o));
+  const readMirror = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  eq('state:mirror: не строка, больше 1 000 000 знаков, не JSON, без state, state — массив — отказ', [
+    await handles['state:mirror'](fromWin, { state: {} }), await mirror('{"state":{},"x":"' + 'а'.repeat(1000000) + '"}'), await mirror('{'), await mirror({ other: {} }), await mirror({ state: [1] }), await mirror('5'),
+  ], [false, false, false, false, false, false]);
+  const partyPage = wins.find((w) => w !== win); // окно пати, открытое выше
+  eq('state:mirror: чужой отправитель (окно пати, неизвестный, без отправителя) — отказ', [
+    await handles['state:mirror']({ sender: partyPage ? partyPage.webContents : {} }, '{"state":{}}'), await handles['state:mirror']({ sender: {} }, '{"state":{}}'), await handles['state:mirror']({}, '{"state":{}}'),
+  ], [false, false, false]);
+  eq('...и файла нет', fs.existsSync(stateFile), false);
+  const saved = { on: true, preset: 'radio', inputId: 'in-1', pads: [{ id: 'p1', name: 'Бонк' }] };
+  eq('state:mirror: записано', await mirror({ state: saved, other: { 'aura.tab': 'setup', bad: 5 }, devices: { input: { id: 'in-1', label: 'Микрофон (USB Audio) (0d8c:0014)' }, output: { id: null, label: '' }, monitor: { id: '', label: 5 }, junk: 7, extra: { id: 'x', label: 'Лишнее' } } }), true);
+  let m = readMirror();
+  eq('state.json: format, версия, время сохранения', [m.format, m.app, typeof m.savedAt === 'string' && !Number.isNaN(Date.parse(m.savedAt)) && m.savedAt.endsWith('Z')], [1, '0.0.0-test', true]);
+  eq('state.json: state как есть, other — только строки, устройства — только известные, id и имя', [m.state, m.other, m.devices], [saved, { 'aura.tab': 'setup' }, { input: { id: 'in-1', label: 'Микрофон (USB Audio) (0d8c:0014)' }, output: { id: null, label: '' }, monitor: { id: '', label: '' } }]);
+  eq('временного файла не осталось', fs.existsSync(stateFile + '.tmp'), false);
+  // "__proto__" от страницы: в other — обычный ключ, в devices — не из списка, отброшен; кабель пати — из списка
+  eq('state:mirror: __proto__ и кабель пати', await mirror('{"state":{},"other":{"__proto__":"p","a":"b"},"devices":{"__proto__":{"id":"x","label":"y"},"partyCable":{"id":"c-1","label":"CABLE Input"}}}'), true);
+  m = readMirror();
+  eq('...__proto__ в other — сохранён как ключ; devices — только partyCable', [JSON.stringify(m.other), JSON.stringify(m.devices)], ['{"__proto__":"p","a":"b"}', '{"partyCable":{"id":"c-1","label":"CABLE Input"}}']);
+  // переименование не удалось (на месте state.json — папка): отказ, и .tmp не остаётся
+  fs.rmSync(stateFile);
+  fs.mkdirSync(stateFile);
+  eq('state:mirror: не переименовалось — отказ без .tmp', [await mirror({ state: saved }), fs.existsSync(stateFile + '.tmp')], [false, false]);
+  fs.rmdirSync(stateFile);
+  eq('state:mirror: снова записано', await mirror({ state: saved, devices: { input: { id: 'in-1', label: 'Микрофон (USB Audio) (0d8c:0014)' } } }), true);
+  await mirror({ state: saved, devices: { input: { id: 'in-1', label: '' }, monitor: { id: 'mon-2', label: '' } } });
+  m = readMirror();
+  eq('имя пока не видно (запуск в трей): прежнее для того же id сохраняется, для другого — пусто', [m.devices.input, m.devices.monitor, m.other], [{ id: 'in-1', label: 'Микрофон (USB Audio) (0d8c:0014)' }, { id: 'mon-2', label: '' }, {}]);
+  await mirror({ state: saved, devices: { input: { id: 'in-9', label: '' } } });
+  eq('другой микрофон без имени — чужое имя не переносится', readMirror().devices.input, { id: 'in-9', label: '' });
+
   // дорога к core.txt
   eq('core:info', info(), { online: true, installed: true, quitHere: true });
   await handles['core:go']({}, 'general');

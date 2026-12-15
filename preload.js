@@ -65,6 +65,8 @@ contextBridge.exposeInMainWorld('auraSystem', {
   renderChunk: (token, pcm) => ipcRenderer.invoke('render:chunk', token, pcm),
   renderFinish: (token, settings) => ipcRenderer.invoke('render:finish', token, settings),
   importPreset: () => ipcRenderer.invoke('preset:import'),
+  // The settings, copied to state.json for the next version (JSON text: { state, other, devices })
+  mirrorState: (text) => ipcRenderer.invoke('state:mirror', text),
   write: (text) => ipcRenderer.invoke('system:write', text),
   setup: (action, unprotect, device) => ipcRenderer.invoke('system:setup', action, !!unprotect, device),
   captureDevices: () => ipcRenderer.invoke('system:devices'),
