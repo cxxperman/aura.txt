@@ -228,7 +228,7 @@ class VoiceCoach extends AudioWorkletProcessor {
 }
 registerProcessor('voice-coach', VoiceCoach);
 
-// Loudness match for «Улучшить голос» and «Привычный голос», the twin of the match in Chain::process
+// Loudness match for the enhance and self-hear stages (state.enhance, state.selfHear), the twin of the match in Chain::process
 // (native/aura_dsp.h). Input 0 is the voice with them, input 1 the same voice as it would be with both
 // off; both are K-weighted, averaged over ~1 s of sound, and the difference is given back slowly. Off,
 // input 0 passes untouched.

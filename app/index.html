@@ -7,256 +7,377 @@
   <title>aura.txt</title>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="sfera/sfera.css">
+  <link rel="stylesheet" href="sfera/pages.css">
 </head>
 <body class="intro-on">
   <div class="intro" id="intro" aria-hidden="true">
     <div class="intro-fish" id="introFish"></div>
     <div class="intro-name">aura<span>.txt</span></div>
   </div>
-  <div class="backdrop" aria-hidden="true"><i></i><i></i><i></i></div>
-  <div class="drag" aria-hidden="true"></div>
 
-  <div class="window">
-    <!-- Sidebar: what Aura is doing right now, and where to go. -->
-    <aside class="sidebar hero">
-      <div class="brand"><img src="../assets/icon.png" alt=""><span>aura<i>.txt</i><sup>™</sup></span></div>
+  <!-- Icons: one line weight 1.6, round ends -->
+  <svg class="sprite" aria-hidden="true">
+    <defs>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></symbol>
+      <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M15 10.5V6a3 3 0 0 0-5.6-1.5M9 9v2.5a3 3 0 0 0 4.7 2.5M5.5 11.5a6.5 6.5 0 0 0 10.4 5.2M18.4 13a6.6 6.6 0 0 0 .1-1.5M12 18v3M9 21h6M4 4l16 16"/></symbol>
+      <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4 15.5V12a8 8 0 0 1 16 0v3.5"/><rect x="3.5" y="14" width="4.5" height="6.5" rx="1.8"/><rect x="16" y="14" width="4.5" height="6.5" rx="1.8"/></symbol>
+      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M11 3.5l1.9 5 5 1.9-5 1.9-1.9 5-1.9-5-5-1.9 5-1.9z"/><path d="M18 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></symbol>
+      <symbol id="i-ai" viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.6"/><path d="M3.5 20.5c.7-3.6 3.3-5.8 6.5-5.8 1.1 0 2.1.2 3 .7"/><path d="M18 12.5l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/></symbol>
+      <symbol id="i-party" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.6-3.1 3-5 6-5s5.4 1.9 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.6 14.3c2.3.2 3.9 1.8 4.4 4.4"/></symbol>
+      <symbol id="i-pads" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></symbol>
+      <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10.5v3M8 7v10M12 3.5v17M16 8v8M20 10.5v3"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h8.5M16.5 7H20M4 17h3.5M11.5 17H20"/><circle cx="14.5" cy="7" r="2"/><circle cx="9.5" cy="17" r="2"/></symbol>
+      <symbol id="i-tune" viewBox="0 0 24 24"><path d="M6 4v4M6 12v8M12 4v9M12 17v3M18 4v2M18 10v10"/><circle cx="6" cy="10" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="18" cy="8" r="2"/></symbol>
+      <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8"/><path d="M7.2 6.4a7.6 7.6 0 1 0 9.6 0"/></symbol>
+      <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></symbol>
+      <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-wand" viewBox="0 0 24 24"><path d="M4.5 19.5l10-10M13 8l1.5-1.5 2 2L15 10"/><path d="M18 3.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7zM7.5 4l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3L5.7 5.8 7 5.3zM18.5 13l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></symbol>
+      <symbol id="i-compare" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17.5h6M10 20.5h4M12 3.5a5.5 5.5 0 0 0-3.2 10c.7.5 1.2 1.3 1.2 2.2v1.8h4v-1.8c0-.9.5-1.7 1.2-2.2A5.5 5.5 0 0 0 12 3.5z"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4M9.5 14.5v2M12 12.5v6M14.5 13.5v4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V4.5M7.5 9L12 4.5 16.5 9M5 19.5h14"/></symbol>
+      <!-- From the concepts: pages and sheets, the 23 effect glyphs, the processing chain (20 x 20) -->
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8.5 6.2v11.6a.8.8 0 0 0 1.2.7l9.3-5.8a.8.8 0 0 0 0-1.4L9.7 5.5a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M10 6.5l5.5 5.5-5.5 5.5"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.5 5.3 3.5 8.5s-1.1 6.1-3.5 8.5c-2.4-2.4-3.5-5.3-3.5-8.5s1.1-6.1 3.5-8.5z"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9h17"/></symbol>
+      <symbol id="i-call" viewBox="0 0 24 24"><path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2"/><path d="M4.5 13.5h2.5v5H6a1.5 1.5 0 0 1-1.5-1.5zM19.5 13.5H17v5h1a1.5 1.5 0 0 0 1.5-1.5z"/><path d="M17 18.5c0 1.2-1.6 2-4 2"/></symbol>
+      <symbol id="i-signal" viewBox="0 0 24 24"><path d="M5 19v-3M9.5 19v-6M14 19V9.5M18.5 19V5.5"/></symbol>
+      <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4.5M12 17v.2"/></symbol>
+      <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4.5 15v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V15"/></symbol>
+      <symbol id="fx-girl" viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="M12 14v7M9 18h6"/></symbol>
+      <symbol id="fx-boy" viewBox="0 0 24 24"><circle cx="10" cy="14" r="5"/><path d="M13.6 10.4L19 5M14.5 5H19v4.5"/></symbol>
+      <symbol id="fx-kid" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 6c-.6-1.8.6-3 2-2.6M9.5 12v.2M14.5 12v.2M10 15.8c1.2 1 2.8 1 4 0"/></symbol>
+      <symbol id="fx-up" viewBox="0 0 24 24"><path d="M12 19.5v-15M6.5 10L12 4.5 17.5 10"/></symbol>
+      <symbol id="fx-down" viewBox="0 0 24 24"><path d="M12 4.5v15M6.5 14L12 19.5 17.5 14"/></symbol>
+      <symbol id="fx-helium" viewBox="0 0 24 24"><path d="M12 3.5c3.3 0 5.5 2.6 5.5 5.8 0 3.6-2.8 6.7-5.5 6.7s-5.5-3.1-5.5-6.7c0-3.2 2.2-5.8 5.5-5.8z"/><path d="M11 16l1 1.5 1-1.5M12 17.5c-1 1.3 1 2 0 3.5"/></symbol>
+      <symbol id="fx-chip" viewBox="0 0 24 24"><path d="M5 10.5c0-3.6 3.1-5.5 7-5.5s7 1.9 7 5.5z"/><path d="M6.5 10.5c.2 4.8 2.7 8.2 5.5 9.5 2.8-1.3 5.3-4.7 5.5-9.5M12 5V3"/></symbol>
+      <symbol id="fx-giant" viewBox="0 0 24 24"><path d="M2.5 19.5L9 8.5l4 6.5 2.5-3.5 6 8z"/></symbol>
+      <symbol id="fx-demon" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="6.5"/><path d="M7.2 9.2L5 3.5l4.4 3.3M16.8 9.2L19 3.5l-4.4 3.3M9.5 12.8l1.5.8M14.5 12.8l-1.5.8M9.5 16.8h5"/></symbol>
+      <symbol id="fx-robot" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="2.5"/><path d="M12 8V5M12 3.5v.2M9.5 12.5v1M14.5 12.5v1M9.5 16h5M3 12v3M21 12v3"/></symbol>
+      <symbol id="fx-alien" viewBox="0 0 24 24"><path d="M12 3.5c-4.4 0-7 3-7 6.8 0 4.6 4.2 10.2 7 10.2s7-5.6 7-10.2c0-3.8-2.6-6.8-7-6.8z"/><path d="M7.5 11c1.8 0 3 .9 3.3 2.6-1.8 0-3-.9-3.3-2.6zM16.5 11c-1.8 0-3 .9-3.3 2.6 1.8 0 3-.9 3.3-2.6z"/></symbol>
+      <symbol id="fx-ghost" viewBox="0 0 24 24"><path d="M5.5 20.5V11a6.5 6.5 0 0 1 13 0v9.5l-2.2-1.6-2.1 1.6-2.2-1.6-2.2 1.6-2.1-1.6z"/><path d="M9.5 10.5v.8M14.5 10.5v.8"/></symbol>
+      <symbol id="fx-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.5 8.5v.2M15.5 15.5v.2M12 12v.2M15.5 8.5v.2M8.5 15.5v.2"/></symbol>
+      <symbol id="fx-phone" viewBox="0 0 24 24"><path d="M6.6 4h2.6l1.4 4-2 1.4a10 10 0 0 0 6 6l1.4-2 4 1.4v2.6a2 2 0 0 1-2 2C10.6 19 5 13.4 4.6 6a2 2 0 0 1 2-2z"/></symbol>
+      <symbol id="fx-radio" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="13.5" rx="2"/><path d="M14.5 7V3M10 11h4M10 13.5h4M10 16h4"/></symbol>
+      <symbol id="fx-megaphone" viewBox="0 0 24 24"><path d="M4 10v4h2.5l9 4.5v-13l-9 4.5z"/><path d="M6.5 14l1 5H10l-1-4.2M18.5 9.5a3.5 3.5 0 0 1 0 5"/></symbol>
+      <symbol id="fx-console" viewBox="0 0 24 24"><path d="M7 7.5h10a4.5 4.5 0 0 1 4.4 5.4l-.8 4a2.6 2.6 0 0 1-4.5 1.2L14.5 16h-5l-1.6 2.1a2.6 2.6 0 0 1-4.5-1.2l-.8-4A4.5 4.5 0 0 1 7 7.5z"/><path d="M8 10.5v3M6.5 12h3M15.5 11v.2M17.5 13v.2"/></symbol>
+      <symbol id="fx-cave" viewBox="0 0 24 24"><path d="M3 19.5c0-8 4-14 9-14s9 6 9 14"/><path d="M8 19.5c0-4 1.8-7 4-7s4 3 4 7M2.5 19.5h19"/></symbol>
+      <symbol id="fx-church" viewBox="0 0 24 24"><path d="M12 2.5v3M10.5 4h3"/><path d="M5 20.5V10.5l7-5 7 5v10"/><path d="M3.5 20.5h17M10 20.5v-4a2 2 0 0 1 4 0v4"/></symbol>
+      <symbol id="fx-water" viewBox="0 0 24 24"><path d="M3 15c1.5 1.3 3 1.3 4.5 0s3-1.3 4.5 0 3 1.3 4.5 0 3-1.3 4.5 0M3 19c1.5 1.3 3 1.3 4.5 0s3-1.3 4.5 0 3 1.3 4.5 0 3-1.3 4.5 0"/><circle cx="9" cy="8" r="2"/><circle cx="14.5" cy="5" r="1.3"/><circle cx="15" cy="10" r="1"/></symbol>
+      <symbol id="fx-choir" viewBox="0 0 24 24"><circle cx="12" cy="8" r="2.6"/><circle cx="5.5" cy="10" r="2.2"/><circle cx="18.5" cy="10" r="2.2"/><path d="M7.5 19c.5-2.8 2.2-4.5 4.5-4.5s4 1.7 4.5 4.5M2 18.5c.3-2 1.6-3.2 3.5-3.2 1 0 1.8.3 2.4.9M22 18.5c-.3-2-1.6-3.2-3.5-3.2-1 0-1.8.3-2.4.9"/></symbol>
+      <symbol id="fx-clones" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19.5c.5-3 2.6-5 5.5-5s5 2 5.5 5"/><path d="M14.5 5.8a3 3 0 1 1 1.4 5.6M17 14.5c2 .5 3.2 2.3 3.6 5"/></symbol>
+      <symbol id="fx-shake" viewBox="0 0 24 24"><path d="M2.5 12h2L6 8l2 8 2-10 2 12 2-10 2 8 1.5-4h2"/></symbol>
+      <symbol id="i-noise" viewBox="0 0 20 20"><path d="M2.5 7c1.4-1.4 2.8 1.4 4.2 0s2.8-1.4 4.2 0M2.5 13c1.4-1.4 2.8 1.4 4.2 0s2.8-1.4 4.2 0"/><path d="M14 3.5v13M17 6v8"/></symbol>
+      <symbol id="i-eq" viewBox="0 0 20 20"><path d="M5 3v14M10 3v14M15 3v14"/><path d="M3.5 12h3M8.5 6h3M13.5 10h3" stroke-width="2.6"/></symbol>
+      <symbol id="i-comp" viewBox="0 0 20 20"><path d="M2.5 10h5M5.5 7.5 8 10l-2.5 2.5M17.5 10h-5M14.5 7.5 12 10l2.5 2.5M10 3.5v13"/></symbol>
+      <symbol id="i-out" viewBox="0 0 20 20"><path d="M3 8h3l4-3.5v11L6 12H3z"/><path d="M13.5 7.5a3.5 3.5 0 0 1 0 5M15.5 5.5a6.5 6.5 0 0 1 0 9"/></symbol>
+      <symbol id="i-fx" viewBox="0 0 20 20"><path d="M9 2.5l1.6 4.4 4.4 1.6-4.4 1.6L9 14.5l-1.6-4.4L3 8.5l4.4-1.6z"/><path d="M15.5 12.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></symbol>
+    </defs>
+  </svg>
 
-      <button class="orb" id="power" aria-pressed="false" aria-label="Включить обработку голоса">
-        <canvas id="orb" aria-hidden="true"></canvas>
-        <svg class="orb-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 3v8" /><path d="M6.6 6.8a7.5 7.5 0 1 0 10.8 0" />
-        </svg>
-      </button>
-      <h1 id="presetTitle">Подкаст</h1>
-      <p class="status" id="status" role="status">Нажмите на сферу, чтобы включить</p>
-      <button type="button" class="fx-chip" id="fxChip" hidden aria-label="Снять эффект голоса"></button>
-      <button type="button" class="update-chip" id="updateBtn" hidden></button>
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region>
+      <svg class="fish" viewBox="0 0 12 10" aria-hidden="true"><rect class="b" x="4" y="0" width="2.02" height="1.02"/><rect class="b" x="3" y="1" width="4.02" height="1.02"/><rect class="b" x="11" y="1" width="1.02" height="1.02"/><rect class="b" x="2" y="2" width="6.02" height="1.02"/><rect class="b" x="10" y="2" width="2.02" height="1.02"/><rect class="b" x="1" y="3" width="11.02" height="1.02"/><rect class="b" x="0" y="4" width="2.02" height="1.02"/><rect class="e" x="2" y="4" width="1.02" height="1.02"/><rect class="b" x="3" y="4" width="8.02" height="1.02"/><rect class="b" x="0" y="5" width="2.02" height="1.02"/><rect class="e" x="2" y="5" width="1.02" height="1.02"/><rect class="b" x="3" y="5" width="8.02" height="1.02"/><rect class="b" x="1" y="6" width="11.02" height="1.02"/><rect class="b" x="2" y="7" width="6.02" height="1.02"/><rect class="b" x="10" y="7" width="2.02" height="1.02"/><rect class="b" x="3" y="8" width="4.02" height="1.02"/><rect class="b" x="11" y="8" width="1.02" height="1.02"/><rect class="b" x="4" y="9" width="2.02" height="1.02"/></svg>
+      <span>aura<b>.txt</b><sup>™</sup></span>
+    </div>
+    <button type="button" class="update-chip" id="updateBtn" hidden></button>
+  </header>
 
-      <nav class="tabs" id="tabs" role="tablist" aria-label="Разделы" aria-orientation="vertical">
-        <button type="button" role="tab" data-tab="voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Голос</span></button>
-        <button type="button" role="tab" data-tab="effects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3l1.9 5.6L18.5 10.5l-5.6 1.9L11 18l-1.9-5.6L3.5 10.5l5.6-1.9z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg><span>Эффекты</span></button>
-        <button type="button" role="tab" data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="M19 3l.7 1.8 1.8.7-1.8.7L19 8l-.7-1.8-1.8-.7 1.8-.7z"/></svg><span>ИИ-голоса</span></button>
-        <button type="button" role="tab" data-tab="party" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="3"/><circle cx="16.5" cy="10" r="2.4"/><path d="M2.5 19a5.5 5.5 0 0 1 11 0M14.5 19a4.2 4.2 0 0 1 7 -3"/></svg><span>Пати</span></button>
-        <button type="button" role="tab" data-tab="sounds"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg><span>Звуки</span></button>
-        <button type="button" role="tab" data-tab="files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg><span>Записи</span></button>
-        <button type="button" role="tab" data-tab="setup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg><span>Настройки</span></button>
-      </nav>
+  <div class="island" id="island" data-tone="off">
+    <span class="isl-dot" aria-hidden="true"></span>
+    <span class="isl-text" id="status" role="status" aria-live="polite">Нажмите на сферу, чтобы включить</span>
+    <span class="isl-count" id="statusCount" aria-hidden="true" hidden></span>
+    <button type="button" class="isl-act" id="statusAct" hidden></button>
+  </div>
 
-      <div class="meters" aria-label="Уровни">
-        <div class="meter"><span>Вход</span><div class="bar"><i id="mIn"></i></div><b id="mInDb">—</b></div>
-        <div class="meter"><span>Выход</span><div class="bar"><i id="mOut"></i></div><b id="mOutDb">—</b></div>
-        <div class="meter"><span>Сжатие</span><div class="bar gr"><i id="mGr"></i></div><b id="mGrDb">—</b></div>
-        <div class="meter"><span>Громкость</span><div class="bar lufs"><i id="mLufs"></i></div><b id="mLufsDb">—</b></div>
-      </div>
-    </aside>
+  <main class="world hero" id="world">
+    <div class="pages" id="pages">
+      <h2 class="page-title" id="pageTitle">Голос</h2>
 
-    <section class="controls content">
-      <header class="toolbar">
-        <h2 id="pageTitle">Голос</h2>
-        <div class="actions">
-          <button class="pill" id="compare" disabled title="Удерживайте, чтобы услышать необработанный микрофон">Оригинал</button>
-          <button class="pill" id="sample" disabled title="Записывает 6 секунд голоса и крутит их по кругу, пока вы настраиваете звук">Записать пробу</button>
-          <button class="pill" id="tune" disabled title="11 секунд: слушает комнату и ваш голос, собирает звук под него и даёт сравнить «было» и «стало» на вашей же записи">Автонастройка</button>
-        </div>
-      </header>
-
-      <div class="page" data-page="voice">
-        <div class="group guide" id="guide" hidden>
-          <b>Три шага до хорошего звука</b>
-          <ol>
-            <li><button type="button" id="guide1">Встройте aura.txt в микрофон</button> — тогда её услышат все программы</li>
-            <li id="guide2">Включите сферу и нажмите «Автонастройка»</li>
-            <li id="guide3">Выберите готовый звук и подправьте частоты</li>
-          </ol>
-          <button type="button" class="guide-close" id="guideClose" aria-label="Скрыть подсказку">×</button>
-        </div>
-
-        <div class="coach" id="coach" role="status" aria-live="polite" hidden>
-          <span class="coach-text" id="coachText"></span>
-          <span class="coach-actions"><button type="button" class="link" id="coachAction" hidden></button><button type="button" class="link quiet" id="coachNever">Больше не показывать</button><button type="button" class="coach-close" id="coachClose" aria-label="Скрыть подсказку">×</button></span>
-        </div>
-
-        <div class="section-title">
-          <span>Готовый звук</span>
-          <span class="preset-files"><button type="button" id="matchRef" title="Выберите запись голоса, который вам нравится, — частоты подстроятся под него">Как у образца…</button><button type="button" id="presetSave">Сохранить в файл…</button><button type="button" id="presetLoad">Загрузить…</button></span>
-        </div>
-        <div class="presets segmented" id="presets" role="radiogroup" aria-label="Характер голоса"></div>
-
-        <div class="group enhance">
-          <div class="enhance-main">
-            <label for="enhance"><b>Улучшить голос</b><small>Одна ручка вместо двадцати: голос плотнее, теплее и без резкости, ближе к 100 — ещё и звонче. Пресет и частоты не меняет</small></label>
-            <em id="enhanceVal" aria-hidden="true">Выкл</em>
-            <input type="range" id="enhance" min="0" max="100" step="1" value="0">
+      <section class="page page-voice" data-page="voice" aria-label="Голос">
+        <header class="v-head">
+          <h1 class="v-name" id="presetTitle">Подкаст</h1>
+          <div class="v-line">
+            <p class="v-sub" id="presetSub">Близко и естественно</p>
+            <div class="coach" id="coach" role="status" aria-live="polite" hidden>
+              <svg class="i"><use href="#i-bulb"/></svg>
+              <span class="coach-text" id="coachText"></span>
+              <button type="button" class="link" id="coachAction" hidden></button>
+              <button type="button" class="link quiet" id="coachNever">Больше не показывать</button>
+              <button type="button" class="x" id="coachClose" aria-label="Скрыть подсказку"><svg class="i"><use href="#i-close"/></svg></button>
+            </div>
+            <button type="button" class="effect-chip" id="fxChip" hidden aria-label="Снять эффект голоса"></button>
           </div>
-          <label class="switch"><span><b>Привычный голос</b><small>Изнутри свой голос звучит ниже и теплее — так другие услышат вас таким, каким вы привыкли себя слышать</small></span><input type="checkbox" id="selfHear"><i></i></label>
+        </header>
+
+        <div class="stage" id="stage">
+          <div class="meter-col" id="mLeft">
+            <div class="vmeter" title="Громкость микрофона на входе, дБ"><span class="vm-val" id="mInDb">—</span><div class="vm-bw"><div class="vm-bar"><i id="mIn"></i></div></div><span class="vm-lab">Вход</span></div>
+            <div class="vmeter gr" title="Насколько сжимаются громкие места, дБ"><span class="vm-val" id="mGrDb">—</span><div class="vm-bw"><div class="vm-bar"><i id="mGr"></i></div></div><span class="vm-lab">Сжатие</span></div>
+          </div>
+          <svg class="ring" id="ring" aria-hidden="true">
+            <defs><linearGradient id="ringGrad" x1="0" y1="1" x2="1" y2="0"><stop offset="0" class="rg0"/><stop offset="1" class="rg1"/></linearGradient></defs>
+            <g id="ticks"></g><path class="track" id="ringTrack"/><path class="fill" id="ringFill"/><path class="prog" id="ringProg"/><circle class="knob" id="ringKnob" r="8"/>
+          </svg>
+          <div class="ring-slider" id="enhance" role="slider" tabindex="0" aria-label="Улучшить голос"
+               aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Выключено"
+               title="Потяните ручку по кругу или крутите колесо над кольцом: голос плотнее, теплее и без резкости, ближе к 100 — ещё и звонче"></div>
+          <div class="knob-tip" id="knobTip" aria-hidden="true"></div>
+          <button type="button" class="orb-hit" id="power" aria-pressed="false" aria-label="Включить обработку голоса"></button>
+          <div class="power-hint" id="powerHint" aria-hidden="true"><svg class="i"><use href="#i-power"/></svg><span id="powerHintLab">Включить</span></div>
+          <div class="readout"><b id="enhanceVal">Выкл</b><span>Улучшить голос</span></div>
+          <div class="moons" id="presets" role="radiogroup" aria-label="Готовый звук"></div>
+          <div class="meter-col" id="mRight">
+            <div class="vmeter" title="Громкость, которую слышат другие, дБ"><span class="vm-val" id="mOutDb">—</span><div class="vm-bw"><div class="vm-bar"><i id="mOut"></i></div></div><span class="vm-lab">Выход</span></div>
+            <div class="vmeter lufs" title="Средняя громкость за последние секунды, LUFS. Треугольник — цель для звонков, −18"><span class="vm-val" id="mLufsDb">—</span><div class="vm-bw"><div class="vm-bar"><i id="mLufs"></i></div><s class="vm-mark"></s></div><span class="vm-lab">Громкость</span></div>
+          </div>
         </div>
 
-        <div class="group eq" id="sliders"></div>
-
-        <div class="group toggles">
-          <label class="switch"><span><b>Авто-уровень</b><small>Выравнивает громкость, вытягивает тихий микрофон</small></span><input type="checkbox" id="auto"><i></i></label>
-          <label class="switch"><span><b>Заглушить микрофон</b><small>Тишина для всех программ<span id="muteKey"></span></small></span><input type="checkbox" id="mute"><i></i></label>
-          <label class="switch"><span><b>Слышать себя</b><small>Только в наушниках, иначе будет эхо</small></span><input type="checkbox" id="monitor"><i></i></label>
+        <div class="steps" id="guide" hidden>
+          <ol aria-label="Три шага до хорошего звука">
+            <li id="guide1" title="Тогда её услышат все программы"><b>Встройте aura.txt в микрофон</b><span>тогда её услышат все программы</span><button type="button" class="link" id="guideGo">Встроить</button></li>
+            <li id="guide2" title="11 секунд, и звук подстроится под вас"><b>Включите сферу и нажмите «Автонастройка»</b><span>11 секунд, и звук подстроится под вас</span></li>
+            <li id="guide3" title="Одну из лун вокруг сферы"><b>Выберите готовый звук</b><span>одну из лун вокруг сферы</span></li>
+          </ol>
+          <button type="button" class="x" id="guideClose" aria-label="Скрыть подсказку"><svg class="i"><use href="#i-close"/></svg></button>
         </div>
-      </div>
 
-      <div class="page" data-page="effects" hidden>
-        <div class="group take fit">
-          <div><b>Примерка на своём голосе</b><small id="fitText"></small></div>
+        <div class="verdict" id="verdict" hidden>
+          <span class="vd-ico" aria-hidden="true"><svg class="i"><use href="#i-wand"/></svg></span>
+          <div class="vd-text"><b>Собрал звук «Под вас»</b><span id="verdictText"></span></div>
+          <span class="vd-hint" id="verdictHint" title="Громкость уравнена, сравнивается сам звук">Играет ваша запись. Удерживайте «Оригинал», чтобы сравнить</span>
+          <button type="button" class="x" id="verdictClose" aria-label="Скрыть итог"><svg class="i"><use href="#i-close"/></svg></button>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="pill hold" id="compare" disabled title="Удерживайте, чтобы услышать необработанный микрофон"><svg class="i"><use href="#i-compare"/></svg><span class="pill-lab">Оригинал<small>удерживайте</small></span></button>
+          <button type="button" class="pill" id="sample" disabled title="Записывает 6 секунд голоса и крутит их по кругу, пока вы настраиваете звук"><svg class="i"><use href="#i-record"/></svg><span class="pill-lab">Записать пробу</span></button>
+          <button type="button" class="pill" id="tune" disabled title="11 секунд: слушает комнату и ваш голос, собирает звук под него и даёт сравнить «было» и «стало» на вашей же записи"><svg class="i"><use href="#i-wand"/></svg><span class="pill-lab">Автонастройка</span></button>
+          <button type="button" class="pill ghost" id="fineOpen" aria-haspopup="dialog" aria-controls="fine"><svg class="i"><use href="#i-tune"/></svg><span class="pill-lab">Тонкая настройка</span></button>
+        </div>
+      </section>
+
+      <div class="page page-fx" data-page="effects" hidden>
+        <p class="page-lead">Меняют ваш голос для всех программ сразу. Правый клик по голосу — назначить клавишу.</p>
+        <p class="page-warn" id="fxNote" role="status" hidden><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span id="fxNoteText"></span><button type="button" class="link" id="fxNoteDo"></button></p>
+        <div class="card fit" id="fitCard">
+          <span class="fit-ico" aria-hidden="true"><svg class="i"><use href="#i-wave"/></svg></span>
+          <div class="fit-text"><b>Примерка на своём голосе</b><small id="fitText"></small></div>
+          <button type="button" class="pill hold" id="compareFit" disabled title="Удерживайте, чтобы услышать необработанный микрофон"><svg class="i"><use href="#i-compare"/></svg><span class="pill-lab">Оригинал<small>удерживайте</small></span></button>
           <button type="button" class="pill prominent" id="fitBtn">Примерить</button>
         </div>
-        <div class="section-title"><span>Готовые голоса</span><small id="fxNote"></small></div>
+        <div class="fx-legend" aria-hidden="true"><span class="g-pitch"><i></i>Высота и возраст</span><span class="g-char"><i></i>Персонажи</span><span class="g-space"><i></i>Пространство</span><span class="g-tech"><i></i>Техника</span></div>
         <div class="voices-grid" id="voices" role="radiogroup" aria-label="Готовый голос"></div>
-        <div class="fx-custom" id="fxCustom" hidden>
-          <div class="section-title"><span>Свой голос</span></div>
-          <div class="fx-knobs sliders" id="fxKnobs"></div>
-        </div>
       </div>
 
-      <div class="page" data-page="ai" hidden>
-        <div class="group take" id="aiEngine">
-          <div><b id="aiEngineTitle"></b><small id="aiEngineText"></small></div>
-          <button type="button" class="pill prominent" id="aiGet" hidden></button>
+      <div class="page page-ai" data-page="ai" hidden>
+        <p class="page-lead">Нейросеть говорит за вас чужим голосом. Всё считается на вашем компьютере, ничего никуда не уходит.</p>
+        <div class="card ai-hero" id="aiHero">
+          <span class="ava big" id="aiAva" aria-hidden="true"></span>
+          <div class="ai-hero-text">
+            <span class="eyebrow">Выбран голос</span>
+            <b id="aiName"></b>
+            <small class="ai-wait" id="aiWait" hidden></small>
+            <small id="aiLiveText">Собеседники слышат выбранный голос вместо вашего, с опозданием около полсекунды. Перед нейросетью голос очищается как обычно: шумодав, гул, паузы, громкость. Нужна видеокарта; окно aura.txt должно оставаться открытым.</small>
+            <div class="ai-load" id="aiLoad" hidden aria-hidden="true"><span>Расчёт</span><span class="bar ai-load-bar"><i id="aiLoadBar"></i></span><span id="aiLoadV"></span></div>
+          </div>
+          <label class="switch ai-go"><span><b>Говорить этим голосом в микрофон</b></span><input type="checkbox" id="aiLive"><i></i></label>
         </div>
-        <div class="section-title"><span>Голоса</span><span class="preset-files"><button type="button" id="aiAdd">Добавить голос…</button></span></div>
-        <div class="group" id="aiVoices"></div>
-        <p class="footnote">«Открытые голоса» — базовая модель проекта RVC (лицензия MIT), обученная на открытом наборе записей VCTK (CC BY 4.0). Это не голоса известных людей.</p>
-        <p class="footnote" id="aiRights">Добавляйте только голоса, на которые у вас есть права: свой собственный, придуманного персонажа или голос человека, который дал согласие. Подделывать голос реального человека без его разрешения нельзя — за это отвечаете вы.</p>
-        <div class="section-title"><span>Вживую</span></div>
-        <div class="group toggles ai-live">
-          <label class="switch"><span><b>Говорить этим голосом в микрофон</b><small id="aiLiveText">Собеседники слышат выбранный голос вместо вашего, с опозданием около полсекунды. Перед нейросетью голос очищается настройками вкладки «Голос»: шумодав, гул, паузы, громкость. Нужна видеокарта; окно aura.txt должно оставаться открытым.</small></span><input type="checkbox" id="aiLive"><i></i></label>
-        </div>
-        <div class="section-title"><span>Преобразовать запись</span><small>сначала очистка из вкладки «Голос», потом нейросеть — как вживую</small></div>
-        <div class="group devices">
-          <label class="field gain"><span>Высота <b id="aiPitchVal">0</b></span><input type="range" id="aiPitch" min="-12" max="12" step="1" value="0"></label>
-          <div class="field"><span>Ваша запись из «Примерки»</span><button type="button" class="pill" id="aiTry">Послушать этим голосом</button></div>
-          <div class="field"><span>Аудио или видео с диска</span><button type="button" class="pill" id="aiFile">Выбрать файл…</button></div>
+        <div class="ai-grid">
+          <div class="card ai-voices">
+            <div class="card-head"><b>Голоса</b><button type="button" class="link" id="aiAdd"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>Добавить голос…</button></div>
+            <div class="ai-list" id="aiVoices"></div>
+          </div>
+          <div class="ai-col">
+            <div class="card ai-convert">
+              <div class="card-head"><b>Преобразовать запись</b></div>
+              <small class="card-sub">сначала обычная очистка голоса, потом нейросеть — как вживую</small>
+              <label class="field gain"><span>Высота <b id="aiPitchVal">0</b></span><input type="range" id="aiPitch" min="-12" max="12" step="1" value="0"></label>
+              <div class="field"><span>Ваша запись из «Примерки»</span><button type="button" class="pill" id="aiTry">Послушать этим голосом</button></div>
+              <div class="field"><span>Аудио или видео с диска</span><button type="button" class="pill" id="aiFile">Выбрать файл…</button></div>
+            </div>
+            <div class="card ai-engine" id="aiEngine">
+              <span class="ai-badge" aria-hidden="true"><svg class="i"><use id="aiBadge" href="#i-download"/></svg></span>
+              <div class="ai-engine-text"><b id="aiEngineTitle"></b><small id="aiEngineText"></small><span class="bar dl-bar" id="aiDlBar" hidden><i></i></span></div>
+              <button type="button" class="pill prominent" id="aiGet" hidden></button>
+            </div>
+          </div>
         </div>
         <p class="footnote" id="aiNote" role="status"></p>
+        <p class="footnote">«Открытые голоса» — базовая модель проекта RVC (лицензия MIT), обученная на открытом наборе записей VCTK (CC BY 4.0). Это не голоса известных людей.</p>
+        <p class="footnote" id="aiRights">Добавляйте только голоса, на которые у вас есть права: свой собственный, придуманного персонажа или голос человека, который дал согласие. Подделывать голос реального человека без его разрешения нельзя — за это отвечаете вы.</p>
       </div>
 
-      <div class="page" data-page="party" hidden>
-        <div class="section-title"><span>Окно пати</span></div>
-        <div class="group devices">
-          <label class="field"><span>Сайт</span><input type="text" class="party-url" id="partyUrl" placeholder="например, nekto.me/audiochat" spellcheck="false" autocomplete="off"></label>
-          <div class="field"><span id="partyTitle">Окно закрыто</span><span class="party-actions"><button type="button" class="pill" id="partyClose" hidden>Закрыть</button><button type="button" class="pill prominent" id="partyOpen">Открыть</button></span></div>
-          <label class="field"><span>Или звук программы</span><select id="partyApp"><option value="">Не выбрана — источник: окно пати</option></select></label>
-          <div class="field"><span>Что услышат друзья</span><div class="bar party-bar"><i id="partyLevel"></i></div></div>
-          <label class="switch" for="partyDiscord"><span><b>Пати через Discord</b><small>Собеседник на сайте слышит ваш голос вместе со звонком Discord. Друзьям в Discord включите демонстрацию окна с сайтом со звуком — так они услышат сайт. Без кода и без прямого соединения: IP-адреса никто не видит. Если сайт в окне пати Aura, при переключении страница в нём загрузится заново.</small><small class="party-discord-status" id="partyDiscordStatus" role="status" hidden></small></span><input type="checkbox" id="partyDiscord"><i></i></label>
-          <div class="field" id="partyWhereRow"><span>Где открыт сайт</span><div class="segmented party-where" id="partyWhere" role="radiogroup" aria-label="Где открыт сайт"><button type="button" role="radio" data-where="window">В окне пати Aura</button><button type="button" role="radio" data-where="browser">В моём браузере</button></div></div>
-          <label class="field" id="partyCableRow" hidden><span>Виртуальный кабель</span><select id="partyCableId"></select></label>
-          <div class="field" id="partyCableNeed" hidden><span class="party-cable-note" id="partyCableNote">Для сайта в браузере нужен виртуальный звуковой кабель, например бесплатный VB-Cable. Это драйвер стороннего разработчика: Aura его не устанавливает. Скачайте и установите его сами — после этого он появится здесь.</span><button type="button" class="pill" id="partyCableGet">Скачать VB-Cable</button></div>
-        </div>
-        <p class="footnote" id="partyCableHint" hidden></p>
-        <p class="footnote warn" id="partyCableDefault" hidden>Кабель выбран в Windows устройством по умолчанию — верните в параметрах звука свой микрофон и наушники, иначе звук пойдёт не туда.</p>
-        <p class="footnote">Сайт открывается в отдельном окне Aura, со своим входом и своими куки, отдельно от вашего браузера. Обычно страница не трогается: в неё ничего не добавляется. В режиме «Пати через Discord» с сайтом в окне пати Aura подменяет на странице микрофон, чтобы сайт слышал звонок, и больше ничего не меняет; с сайтом в вашем браузере окно пати не трогается вовсе. Собеседник на сайте слышит ваш микрофон — с обработкой Aura, звуками и голосами друзей.</p>
-        <div class="section-title"><span>Друзья</span><small class="warn">небезопасно: участники видят IP-адреса друг друга</small></div>
-        <div class="group devices">
-          <div class="field" id="partyIdle">
-            <input type="text" class="party-url party-name" id="partyName" maxlength="24" placeholder="Ваше имя" spellcheck="false" autocomplete="off">
-            <span class="party-actions"><input type="text" class="party-url party-code" id="partyCode" maxlength="9" placeholder="КОД-ПАТИ" spellcheck="false" autocomplete="off"><button type="button" class="pill" id="partyCheck">Проверить связь</button><button type="button" class="pill" id="partyJoin">Войти</button><button type="button" class="pill prominent" id="partyCreate">Создать пати</button></span>
+      <div class="page page-party" data-page="party" hidden>
+        <p class="page-lead">Друзья слышат то же, что и вы, а их голоса звучат в вашем микрофоне.</p>
+        <div class="party-grid">
+          <div class="party-left">
+            <div class="card party-src">
+              <div class="card-head"><b>Что слушаем</b></div>
+              <div class="segmented party-seg" id="partySrc" role="radiogroup" aria-label="Что слушаем">
+                <button type="button" role="radio" data-src="site"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg>Сайт</button>
+                <button type="button" role="radio" data-src="app"><svg class="i" aria-hidden="true"><use href="#i-window"/></svg>Программа</button>
+              </div>
+              <div class="src-pane" id="partyPaneSite">
+                <div class="field addr"><label class="vh" for="partyUrl">Сайт</label><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><input type="text" class="party-url" id="partyUrl" placeholder="например, nekto.me/audiochat" spellcheck="false" autocomplete="off"><button type="button" class="pill prominent" id="partyOpen">Открыть</button></div>
+                <div class="field win-row"><span class="win-thumb" aria-hidden="true"><i></i><i></i><i></i></span><span id="partyTitle">Окно закрыто</span><button type="button" class="pill" id="partyClose" hidden>Закрыть</button></div>
+              </div>
+              <div class="src-pane" id="partyPaneApp" hidden>
+                <label class="field"><span>Звук программы</span><select id="partyApp"><option value="">Не выбрана — окно пати</option></select></label>
+              </div>
+              <div class="field hear"><span>Что услышат друзья</span><div class="bar party-bar"><i id="partyLevel"></i></div></div>
+            </div>
+            <div class="card party-dc">
+              <label class="switch" for="partyDiscord"><span><b>Пати через Discord</b><small>Собеседник на сайте слышит вас вместе со звонком, друзья смотрят демонстрацию окна. Код не нужен, и IP-адреса никто не видит.</small><small class="party-discord-status" id="partyDiscordStatus" role="status" hidden></small></span><input type="checkbox" id="partyDiscord"><i></i></label>
+              <div class="field" id="partyWhereRow"><span>Где открыт сайт</span><div class="segmented party-where" id="partyWhere" role="radiogroup" aria-label="Где открыт сайт"><button type="button" role="radio" data-where="window">В окне пати</button><button type="button" role="radio" data-where="browser">В браузере</button></div></div>
+              <label class="field" id="partyCableRow" hidden><span>Виртуальный кабель</span><select id="partyCableId"></select></label>
+              <div class="field" id="partyCableNeed" hidden><span class="party-cable-note" id="partyCableNote"></span><button type="button" class="pill" id="partyCableGet">Скачать VB-Cable</button></div>
+              <p class="footnote" id="partyCableHint" hidden></p>
+              <p class="footnote warn" id="partyCableDefault" hidden>Кабель выбран в Windows устройством по умолчанию — верните в параметрах звука свой микрофон и наушники, иначе звук пойдёт не туда.</p>
+            </div>
+            <div class="card list party-tools">
+              <button type="button" class="tool" id="partyCheck"><span class="tool-ico" aria-hidden="true"><svg class="i"><use href="#i-signal"/></svg></span><span><b>Проверить связь</b><small>до 15 секунд: смогут ли друзья подключиться напрямую</small></span><svg class="i chev" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+              <button type="button" class="tool" id="partyBeep"><span class="tool-ico" aria-hidden="true"><svg class="i"><use href="#i-volume"/></svg></span><span><b>Сигнал в микрофон</b><small>два коротких тона тем же путём, что голоса друзей</small></span><svg class="i chev" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+              <button type="button" class="tool" id="partyHowOpen" aria-haspopup="dialog" aria-controls="partyHow"><span class="tool-ico" aria-hidden="true"><svg class="i"><use href="#i-info"/></svg></span><span><b>Как это устроено</b><small>окно пати, куки, сайт в своём браузере, безопасность</small></span><svg class="i chev" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+            </div>
           </div>
-          <div class="field" id="partyLive" hidden>
-            <span id="partyStatus"></span>
-            <span class="party-actions"><button type="button" class="pill" id="partyCopy" hidden>Скопировать код</button><button type="button" class="pill" id="partyLeave">Выйти</button></span>
+          <div class="card party-friends" id="partyFriends">
+            <div class="card-head"><b>Друзья</b><span class="live-tag" id="partyTag"><i></i><span id="partyTagText">пати закрыта</span></span></div>
+            <div class="constellation" id="partyStars" aria-hidden="true" hidden></div>
+            <div class="party-idle" id="partyIdle">
+              <p class="note">Создайте пати и отправьте код друзьям — или войдите по коду друга.</p>
+              <input type="text" class="party-url party-name" id="partyName" maxlength="24" placeholder="Ваше имя" aria-label="Ваше имя" spellcheck="false" autocomplete="off">
+              <div class="party-join"><input type="text" class="party-url party-code" id="partyCode" maxlength="9" placeholder="КОД-ПАТИ" aria-label="Код пати" spellcheck="false" autocomplete="off"><button type="button" class="pill" id="partyJoin">Войти</button></div>
+              <button type="button" class="pill prominent big" id="partyCreate">Создать пати</button>
+            </div>
+            <div class="party-live" id="partyLive" hidden>
+              <span id="partyStatus"></span>
+              <button type="button" class="pill" id="partyCopy" title="Скопировать код" hidden><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span class="copy-lab">Скопировать код</span></button>
+            </div>
+            <div class="members" id="partyMembers"></div>
+            <div class="party-foot">
+              <p class="warn-line"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg>Участники видят IP-адреса друг друга. Впускайте только тех, кому доверяете.</p>
+              <button type="button" class="pill" id="partyLeave" hidden>Выйти</button>
+            </div>
+            <div class="dc-veil" id="partyCodeOff" hidden><svg class="i" aria-hidden="true"><use href="#i-call"/></svg><b>Пати по коду недоступна</b><span>Пока включена «Пати через Discord», друзья смотрят демонстрацию окна в звонке, а код не нужен.</span><button type="button" class="pill" id="partyDiscordOff">Выключить пати через Discord</button></div>
           </div>
-          <div id="partyMembers"></div>
-        </div>
-        <p class="footnote warn" id="partyCodeOff" hidden>Пока включена «Пати через Discord», пати по коду недоступна. Чтобы создать пати или войти в неё, выключите этот режим в «Окне пати».</p>
-        <p class="footnote">Создайте пати и отправьте код друзьям — они входят по нему из своей Aura, а вы решаете, кого впустить. Друзья слышат то, что звучит в окне пати; их голоса попадают в ваш микрофон. Друг друга вы слышите как обычно — в Discord или в комнате.</p>
-        <p class="footnote"><b>Пати по коду небезопасна.</b> Компьютеры соединяются напрямую, поэтому каждый участник видит IP-адреса остальных. Звук зашифрован, но адрес не скрыть. Впускайте только тех, кому доверяете.</p>
-        <div class="section-title"><span>Проверка</span></div>
-        <div class="group take">
-          <div><b>Сигнал в микрофон</b><small>Два коротких тона уходят в микрофон тем же путём, каким пойдут голоса друзей. Их услышит любая программа, которая сейчас слушает микрофон.</small></div>
-          <button type="button" class="pill" id="partyBeep">Проверить</button>
         </div>
         <p class="footnote" id="partyNote" role="status"></p>
       </div>
 
-      <div class="page" data-page="sounds" hidden>
+      <div class="page page-sounds" data-page="sounds" hidden>
+        <div class="page-head">
+          <p class="page-lead">Звук идёт в микрофон и вам в наушники — даже когда сфера выключена.</p>
+          <span class="head-tools">
+            <label class="pad-volume" title="Громкость звуков в микрофоне и у вас в ушах"><svg class="i" aria-hidden="true"><use href="#i-volume"/></svg><span class="vh">Громкость</span><input type="range" id="padVolume" min="0" max="100" step="1"></label>
+            <button type="button" class="pill" id="padStop"><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg>Стоп</button>
+          </span>
+        </div>
         <div class="section-title soundboard-head">
-          <span>Мои звуки</span>
+          <span>Мои звуки</span><small id="padsCount"></small>
           <span class="soundboard-tools">
-            <label class="pad-volume"><span>Громкость</span><input type="range" id="padVolume" min="0" max="100" step="1"></label>
-            <button type="button" class="pill small" id="padStop">Стоп</button>
             <button type="button" class="pill small" id="padAdd">Из файла…</button>
             <button type="button" class="pill small" id="padClown" title="Переносит звуки из плеера Clownfish Voice Changer, если он установлен">Из Clownfish</button>
+            <button type="button" class="pill small" id="catalogOpen" aria-haspopup="dialog" aria-controls="catalog"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg>Найти звук</button>
           </span>
         </div>
         <div class="pads" id="pads"></div>
-        <p class="pads-empty group" id="padsEmpty">Здесь будут ваши звуки: добавьте их из каталога ниже или из файла. Нажатие проигрывает звук в микрофон — его слышат все программы — и вам в наушники. Обработку голоса для этого включать не нужно. Первые девять включаются ещё и по Ctrl+Alt+1…9, даже из игры.</p>
-
-        <div class="section-title catalog-head">
-          <span>Каталог</span>
-          <div class="catalog-feeds segmented" id="catalogFeeds" role="radiogroup" aria-label="Подборка">
-            <button type="button" role="radio" data-feed="popular">Популярное</button>
-            <button type="button" role="radio" data-feed="trending">В тренде</button>
-            <button type="button" role="radio" data-feed="latest">Новое</button>
-          </div>
-        </div>
-        <input type="search" class="search" id="catalogSearch" placeholder="Поиск: мем, игра, фраза" autocomplete="off" spellcheck="false" aria-label="Поиск звуков">
-        <div class="group catalog-list" id="catalogList"></div>
-        <div class="catalog-foot">
-          <button type="button" class="pill small" id="catalogMore" hidden>Показать ещё</button>
-          <span id="catalogNote"></span>
-          <button type="button" class="link" id="catalogSite">Каталог: UwUpad</button>
+        <p class="pads-empty card" id="padsEmpty">Здесь будут ваши звуки: добавьте их из каталога или из файла. Нажатие проигрывает звук в микрофон — его слышат все программы — и вам в наушники. Обработку голоса для этого включать не нужно. Первые девять включаются ещё и по Ctrl+Alt+1…9, даже из игры.</p>
+        <div class="card catalog-teaser" id="catalogTeaser">
+          <div class="card-head"><b>Каталог</b><small>тысячи звуков из UwUpad, добавляются одним нажатием</small><button type="button" class="link" id="catalogAll" aria-haspopup="dialog" aria-controls="catalog">Весь каталог</button></div>
+          <div class="ct-rows" id="ctRows"></div>
         </div>
       </div>
 
-      <div class="page" data-page="files" hidden>
-        <div class="section-title"><span>Обработать файл</span></div>
-        <div class="group file-drop" id="fileDrop">
-          <b>Перетащите сюда аудио или видео</b>
-          <small>Получите WAV с тем же звуком, что идёт в эфир: шумодав, эквалайзер, компрессор, громкость. Оригинал не меняется.</small>
-          <button type="button" class="pill prominent" id="filePick">Выбрать файл…</button>
+      <div class="page page-files" data-page="files" hidden>
+        <p class="page-lead">Обработайте готовую запись или запишите новую — для роликов, озвучки и подкастов.</p>
+        <div class="files-grid">
+          <div class="card file-drop" id="fileDrop">
+            <span class="drop-ico" aria-hidden="true"><svg class="i"><use href="#i-drop"/></svg></span>
+            <b>Перетащите сюда аудио или видео</b>
+            <small>Получите WAV с тем же звуком, что идёт в эфир: шумодав, эквалайзер, компрессор, громкость. Оригинал не меняется.</small>
+            <button type="button" class="pill prominent" id="filePick">Выбрать файл…</button>
+          </div>
+          <div class="card take" id="takeCard">
+            <button type="button" class="rec-big" id="takeBtn" aria-label="Записать дубль"><i></i></button>
+            <b id="takeTitle">Записать дубль</b>
+            <small id="takeText">То, что сейчас слышат другие программы, — сразу в WAV. Удобно для озвучки роликов.</small>
+            <div class="take-live" id="takeLive" hidden aria-hidden="true"><span class="bar take-bar"><i id="takeLevel"></i></span><span id="takeTime">0:00</span></div>
+          </div>
         </div>
-        <div class="section-title"><span>Записать дубль</span></div>
-        <div class="group take">
-          <div><b>Запись с микрофона</b><small>То, что сейчас слышат другие программы, — сразу в WAV. Удобно для озвучки роликов.</small></div>
-          <button type="button" class="pill" id="takeBtn">Записать дубль</button>
+        <div class="card recent" id="recentCard" hidden>
+          <div class="card-head"><b>Готовые файлы</b><small>за этот запуск</small></div>
+          <ul class="rec-list" id="recList"></ul>
         </div>
         <p class="footnote" id="filesNote" role="status"></p>
       </div>
 
-      <div class="page" data-page="setup" hidden>
-        <div class="section-title"><span>Модуль в микрофоне</span></div>
-        <div class="group system" id="systemCard" hidden>
-          <div><b id="sysTitle"></b><small id="sysText"></small>
-            <label class="sys-device" id="sysDeviceRow" hidden><span>Микрофон</span><select id="sysDevice" aria-label="Микрофон для модуля"></select></label>
-          </div>
-          <div class="system-actions">
-            <button class="pill" id="sysAlt" hidden>Убрать</button>
-            <button class="pill prominent" id="sysBtn"></button>
+      <div class="page page-setup" data-page="setup" hidden>
+        <p class="page-lead">Один раз настроили — и забыли. Всё самое частое живёт на «Голосе».</p>
+        <div class="card module" id="systemCard" hidden>
+          <div class="mod-art" aria-hidden="true"><span class="mod-mic"><i class="mod-orb"></i></span></div>
+          <div class="mod-body">
+            <span class="mod-state" id="sysState"><i></i><span id="sysStateText"></span></span>
+            <b class="mod-title" id="sysTitle"></b>
+            <small class="mod-text" id="sysText"></small>
+            <div class="mod-row">
+              <label class="sys-device" id="sysDeviceRow" hidden><span class="vh">Микрофон</span><select id="sysDevice" aria-label="Микрофон для модуля"></select></label>
+              <button type="button" class="pill" id="sysAlt" hidden>Убрать</button>
+              <button type="button" class="pill prominent" id="sysBtn"></button>
+            </div>
           </div>
         </div>
 
         <div class="section-title"><span>Устройства</span></div>
         <div class="group devices">
           <label class="field"><span>Микрофон</span><select id="inputId"></select></label>
-          <label class="field"><span>Выход в приложения</span><select id="outputId"></select></label>
+          <label class="field"><span>Выход в приложения<small id="outputNote" hidden>голос обрабатывается прямо в микрофоне</small></span><select id="outputId"></select></label>
           <label class="field"><span>Наушники</span><select id="monitorId"></select></label>
         </div>
         <p class="route footnote" id="route"></p>
 
-        <div class="section-title"><span>Обработка</span></div>
+        <div class="section-title"><span>Звук</span></div>
         <div class="group devices">
           <label class="field"><span>Профиль микрофона</span><select id="micProfile"></select></label>
-          <label class="field"><span>Громкость на выходе</span><select id="loudTarget"><option value="0">Не выравнивать</option><option value="-18">−18 LUFS — звонки и Discord</option><option value="-16">−16 LUFS — подкаст</option><option value="-14">−14 LUFS — YouTube и стрим (плотнее, лимитер работает чаще)</option></select></label>
-          <label class="field"><span>Шумодав</span><select id="nsEngine"><option value="0">Обычный — RNNoise, 10 мс (рекомендуется)</option><option value="1">Жёсткий — DeepFilterNet, 30 мс: давит шум сильнее, но меняет голос</option></select></label>
-          <label class="switch" for="partyOn"><span><b>Пати</b><small>Раздел для разговора с кем-то вместе с друзьями: сайт или программа, голоса друзей в вашем микрофоне. <button type="button" class="link" id="partyForget">Удалить данные пати</button></small></span><input type="checkbox" id="partyOn"><i></i></label>
+          <label class="field"><span>Громкость на выходе</span><select id="loudTarget"><option value="0">Не выравнивать</option><option value="-18">−18 LUFS — звонки и Discord</option><option value="-16">−16 LUFS — подкаст</option><option value="-14" title="плотнее: лимитер работает чаще">−14 LUFS — YouTube и стрим</option></select></label>
+          <label class="field"><span>Шумодав</span><select id="nsEngine"><option value="0" title="RNNoise, задержка 10 мс, рекомендуется">Обычный — почти без задержки</option><option value="1" title="DeepFilterNet, задержка 30 мс">Жёсткий — давит сильнее, но меняет голос</option></select></label>
           <label class="switch"><span><b>Убрать гул сети</b><small>Вырезает частоту сети и её гармоники — гудение от розетки и плохой земли</small></span><input type="checkbox" id="dehum"><i></i></label>
           <div class="field"><span>Частота сети</span><div class="segmented hum-hz" id="humHz" role="radiogroup" aria-label="Частота сети"><button type="button" role="radio" data-hz="50" title="Россия, Европа и большая часть мира">50 Гц</button><button type="button" role="radio" data-hz="60" title="США, Канада, часть Азии и Латинской Америки">60 Гц</button></div></div>
-          <label class="field gain"><span>Усиление входа <b id="inGainVal">0 дБ</b></span><input type="range" id="inGain" min="-12" max="18" step="1"></label>
-          <label class="field gain"><span>Громкость выхода <b id="outGainVal">0 дБ</b></span><input type="range" id="outGain" min="-18" max="6" step="1"></label>
+          <label class="field gain"><span>Усиление микрофона <b id="inGainVal">0 дБ</b></span><input type="range" id="inGain" min="-12" max="18" step="1"></label>
+          <label class="field gain"><span>Громкость для других <b id="outGainVal">0 дБ</b></span><input type="range" id="outGain" min="-18" max="6" step="1"></label>
         </div>
 
         <p class="footnote" id="micNote"></p>
 
         <div class="section-title" id="keysTitle"><span>Горячие клавиши</span></div>
         <div class="group devices">
-          <div class="field key"><span>Обработка голоса</span><button type="button" class="hotkey" id="key-power"></button><small class="key-note" id="note-power" role="status"></small></div>
+          <div class="field key"><span>Включить или выключить обработку</span><button type="button" class="hotkey" id="key-power"></button><small class="key-note" id="note-power" role="status"></small></div>
           <div class="field key"><span>Заглушить микрофон</span><button type="button" class="hotkey" id="key-mute"></button><small class="key-note" id="note-mute" role="status"></small></div>
+          <div class="field"><span>Звуки<small>первые девять — по Ctrl+Alt+1…9, даже из игры</small></span><button type="button" class="link" id="keysSounds">Открыть звуки</button></div>
         </div>
+
+        <div class="section-title"><span>Разделы</span></div>
+        <div class="group devices">
+          <label class="switch" for="partyOn"><span><b>Пати</b><small>Раздел для разговора с кем-то вместе с друзьями: сайт или программа, голоса друзей в вашем микрофоне</small></span><input type="checkbox" id="partyOn"><i></i></label>
+          <div class="field"><span>Данные пати<small>входы на сайты, куки и кэш окна пати</small></span><button type="button" class="pill small" id="partyForget" aria-haspopup="dialog" aria-controls="partyForgetAsk">Удалить…</button></div>
+        </div>
+
+        <div class="section-title"><span>Вид</span></div>
+        <div class="group devices">
+          <div class="field hue-row"><span>Цвет сферы<small id="orbHueNote">Как у звука — меняется вместе с готовым звуком</small></span><div class="hue-pick" id="orbHue" role="radiogroup" aria-label="Цвет сферы"></div></div>
+        </div>
+        <p class="footnote">Меньше движения: aura.txt следует настройке core.txt и «Эффектам анимации» Windows.</p>
 
         <div class="section-title"><span>Запуск и обновления</span></div>
         <div class="group devices" id="startGroup">
@@ -266,13 +387,133 @@
           <div class="switch core-row" id="quitRow" hidden><span><b>Выйти из aura.txt</b><small>Обработка голоса остановится до следующего запуска</small></span><button type="button" class="pill small" id="quitBtn">Выйти</button></div>
         </div>
       </div>
-    </section>
-  </div>
+    </div>
+  </main>
+
+  <nav class="sf-bar" id="bar" aria-label="Сфера и разделы">
+    <div class="nest">
+      <button type="button" class="puck" id="puck" aria-label="Включить обработку голоса" title="Включить обработку · Ctrl+Shift+F9"></button>
+    </div>
+    <div class="dock">
+      <span class="dock-glow" id="dockGlow" aria-hidden="true"></span>
+      <div class="tabs" id="tabs" role="tablist" aria-label="Разделы">
+        <button type="button" class="tab" role="tab" data-tab="voice"><svg class="i"><use href="#i-mic"/></svg><span>Голос</span></button>
+        <button type="button" class="tab" role="tab" data-tab="effects"><svg class="i"><use href="#i-sparkle"/></svg><span>Эффекты</span></button>
+        <button type="button" class="tab" role="tab" data-tab="ai"><svg class="i"><use href="#i-ai"/></svg><span>ИИ-голоса</span></button>
+        <button type="button" class="tab" role="tab" data-tab="party" hidden><svg class="i"><use href="#i-party"/></svg><span>Пати</span></button>
+        <button type="button" class="tab" role="tab" data-tab="sounds"><svg class="i"><use href="#i-pads"/></svg><span>Звуки</span></button>
+        <button type="button" class="tab" role="tab" data-tab="files"><svg class="i"><use href="#i-wave"/></svg><span>Записи</span></button>
+        <button type="button" class="tab" role="tab" data-tab="setup"><svg class="i"><use href="#i-settings"/></svg><span>Настройки</span></button>
+      </div>
+    </div>
+    <div class="quick">
+      <label class="qt mute" id="qMute">
+        <input type="checkbox" id="mute" role="switch" class="qt-input">
+        <span class="qt-well" aria-hidden="true"><svg class="i"><use href="#i-mic-off"/></svg></span>
+        <span class="qt-lab" aria-hidden="true"><span class="off">Заглушить</span><span class="on">Заглушён</span></span>
+        <span class="vh"><b>Заглушить микрофон</b><small>Тишина для всех программ<span id="muteKey"></span></small></span>
+      </label>
+      <label class="qt mon" id="qMon">
+        <input type="checkbox" id="monitor" role="switch" class="qt-input">
+        <span class="qt-well" aria-hidden="true"><svg class="i"><use href="#i-headphones"/></svg></span>
+        <span class="qt-lab" aria-hidden="true"><span class="off">Слышать себя</span><span class="on">Слышу себя</span></span>
+        <span class="vh"><b>Слышать себя</b><small>Только в наушниках, иначе будет эхо</small></span>
+      </label>
+    </div>
+  </nav>
+
+  <div class="orb-host" id="orbHost" aria-hidden="true"><canvas id="orb"></canvas></div>
+  <div class="puck-hint" id="puckHint" aria-hidden="true"><svg class="i"><use href="#i-power"/></svg></div>
+  <button type="button" class="effect-chip mini" id="fxChipMini" hidden aria-label="Снять эффект голоса"></button>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <section class="sheet" id="fine" role="dialog" aria-modal="false" aria-labelledby="fineTitle" hidden>
+    <header class="sheet-head">
+      <div><h2 id="fineTitle">Тонкая настройка</h2><p>Любое движение частот переключает звук на «Свой».</p></div>
+      <div class="sheet-tools">
+        <button type="button" class="pill sm hold" id="compare2" disabled title="Удерживайте, чтобы услышать необработанный микрофон"><svg class="i"><use href="#i-compare"/></svg><span class="pill-lab">Оригинал<small>удерживайте</small></span></button>
+        <button type="button" class="pill sm" id="sample2" disabled title="Записывает 6 секунд голоса и крутит их по кругу, пока вы настраиваете звук"><svg class="i"><use href="#i-record"/></svg><span class="pill-lab">Записать пробу</span></button>
+      </div>
+      <button type="button" class="x big" data-close aria-label="Закрыть" title="Закрыть · Esc"><svg class="i"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="sheet-body">
+      <nav class="chain" id="chain" aria-label="Цепочка обработки голоса">
+        <button type="button" class="chain-link" data-stage="noise"><svg class="i" aria-hidden="true"><use href="#i-noise"/></svg><b>Шум</b><span class="chain-v"></span><small></small><i class="led" aria-hidden="true"></i></button>
+        <button type="button" class="chain-link" data-stage="eq"><svg class="i" aria-hidden="true"><use href="#i-eq"/></svg><b>Эквалайзер</b><span class="chain-v"></span><small></small><i class="led" aria-hidden="true"></i></button>
+        <button type="button" class="chain-link" data-stage="comp"><svg class="i" aria-hidden="true"><use href="#i-comp"/></svg><b>Выравнивание</b><span class="chain-v"></span><small></small><i class="led" aria-hidden="true"></i></button>
+        <button type="button" class="chain-link" data-stage="fx"><svg class="i" aria-hidden="true"><use href="#i-fx"/></svg><b>Эффект</b><span class="chain-v"></span><small></small><i class="led" aria-hidden="true"></i></button>
+        <button type="button" class="chain-link" data-stage="out"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg><b>Выход</b><span class="chain-v"></span><small></small><i class="led" aria-hidden="true"></i></button>
+      </nav>
+      <div class="tune-switches">
+        <label class="switch sw-card"><span><b>Привычный голос</b><small>Изнутри свой голос звучит ниже и теплее — так другие услышат вас таким, каким вы привыкли себя слышать</small></span><input type="checkbox" id="selfHear" role="switch"><i></i></label>
+        <label class="switch sw-card"><span><b>Автоуровень</b><small>Выравнивает громкость, вытягивает тихий микрофон</small></span><input type="checkbox" id="auto" role="switch"><i></i></label>
+      </div>
+      <div class="card eq" id="sliders"></div>
+    </div>
+    <footer class="tune-foot">
+      <button type="button" class="btn" id="matchRef" title="Выберите запись голоса, который вам нравится, — частоты подстроятся под него"><svg class="i"><use href="#i-file"/></svg>Как у образца…</button>
+      <span class="grow"></span>
+      <button type="button" class="btn quiet" id="presetSave"><svg class="i"><use href="#i-download"/></svg>Сохранить в файл…</button>
+      <button type="button" class="btn quiet" id="presetLoad"><svg class="i"><use href="#i-upload"/></svg>Загрузить…</button>
+    </footer>
+  </section>
+  <section class="sheet small" id="custom" role="dialog" aria-modal="false" aria-labelledby="customTitle" hidden>
+    <header class="sheet-head">
+      <div><h2 id="customTitle">Свой голос</h2><p>Соберите эффект из ручек. Слышно сразу, если идёт «Примерка».</p></div>
+      <div class="sheet-tools">
+        <button type="button" class="pill sm hold" id="compareCustom" disabled title="Удерживайте, чтобы услышать необработанный микрофон"><svg class="i"><use href="#i-compare"/></svg><span class="pill-lab">Оригинал<small>удерживайте</small></span></button>
+        <button type="button" class="pill sm" id="fitCustom">Примерить</button>
+      </div>
+      <button type="button" class="x big" data-close aria-label="Закрыть" title="Закрыть · Esc"><svg class="i"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="sheet-body"><div class="fx-knobs sliders" id="fxKnobs"></div></div>
+  </section>
+  <section class="sheet small" id="partyHow" role="dialog" aria-modal="false" aria-labelledby="partyHowTitle" hidden>
+    <header class="sheet-head">
+      <div><h2 id="partyHowTitle">Как устроена пати</h2><p>Коротко о том, что видят и слышат друзья.</p></div>
+      <button type="button" class="x big" data-close aria-label="Закрыть" title="Закрыть · Esc"><svg class="i"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="sheet-body prose">
+      <h3>Окно пати</h3>
+      <p>Сайт открывается в отдельном окне aura.txt, со своим входом и своими куки, отдельно от вашего браузера. Обычно страница не трогается: в неё ничего не добавляется. В режиме «Пати через Discord» с сайтом в окне пати aura.txt подменяет на странице микрофон, чтобы сайт слышал звонок, и больше ничего не меняет; с сайтом в вашем браузере окно пати не трогается вовсе. Собеседник на сайте слышит ваш микрофон — с обработкой aura.txt, звуками и голосами друзей.</p>
+      <h3>Пати через Discord</h3>
+      <p>Собеседник на сайте слышит ваш голос вместе со звонком Discord. Друзьям в Discord включите демонстрацию окна с сайтом со звуком — так они услышат сайт. Без кода и без прямого соединения: IP-адреса никто не видит. Если сайт в окне пати aura.txt, при переключении страница в нём загрузится заново.</p>
+      <h3>Друзья по коду</h3>
+      <p>Создайте пати и отправьте код друзьям — они входят по нему из своей aura.txt, а вы решаете, кого впустить. Друзья слышат то, что звучит в окне пати; их голоса попадают в ваш микрофон. Друг друга вы слышите как обычно — в Discord или в комнате.</p>
+      <h3>Безопасность</h3>
+      <p><b>Пати по коду небезопасна.</b> Компьютеры соединяются напрямую, поэтому каждый участник видит IP-адреса остальных. Звук зашифрован, но адрес не скрыть. Впускайте только тех, кому доверяете.</p>
+    </div>
+  </section>
+  <section class="sheet small ask" id="partyForgetAsk" role="alertdialog" aria-modal="false" aria-labelledby="partyForgetTitle" aria-describedby="partyForgetText" hidden>
+    <header class="sheet-head">
+      <div><h2 id="partyForgetTitle">Удалить данные пати?</h2><p id="partyForgetText">Входы на сайты, куки и кэш окна пати сотрутся. Вернуть их нельзя.</p></div>
+      <button type="button" class="x big" data-close aria-label="Закрыть" title="Закрыть · Esc"><svg class="i"><use href="#i-close"/></svg></button>
+    </header>
+    <footer class="ask-foot"><button type="button" class="pill" data-close data-autofocus>Отмена</button><button type="button" class="pill danger" id="partyForgetYes">Удалить</button></footer>
+  </section>
+  <section class="sheet drawer" id="catalog" role="dialog" aria-modal="false" aria-labelledby="catalogTitle" hidden>
+    <header class="sheet-head">
+      <div><h2 id="catalogTitle">Каталог звуков</h2><p>Прослушиваете только вы — в микрофон звук не идёт.</p></div>
+      <button type="button" class="x big" data-close aria-label="Закрыть" title="Закрыть · Esc"><svg class="i"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="drawer-tools">
+      <input type="search" class="search" id="catalogSearch" placeholder="Поиск: мем, игра, фраза" autocomplete="off" spellcheck="false" aria-label="Поиск звуков" data-autofocus>
+      <div class="catalog-feeds segmented" id="catalogFeeds" role="radiogroup" aria-label="Подборка">
+        <button type="button" role="radio" data-feed="popular">Популярное</button>
+        <button type="button" role="radio" data-feed="trending">В тренде</button>
+        <button type="button" role="radio" data-feed="latest">Новое</button>
+      </div>
+    </div>
+    <div class="sheet-body"><div class="catalog-list" id="catalogList"></div></div>
+    <footer class="drawer-foot"><button type="button" class="pill small" id="catalogMore" hidden>Показать ещё</button><span id="catalogNote"></span><button type="button" class="link" id="catalogSite">Каталог: UwUpad</button></footer>
+  </section>
 
   <script src="engine.js"></script>
   <script src="coach.js"></script>
   <script src="party-rtc.js"></script>
   <script src="party-cable.js"></script>
+  <script src="sfera/orb.js"></script>
+  <script src="sfera/view.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

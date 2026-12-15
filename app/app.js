@@ -7,10 +7,16 @@ const LAUNCHED_HIDDEN = new URLSearchParams(location.search).has('hidden'); // s
 // Windows 11 draws Mica behind the window: the page leaves its own background off (see «Windows 11» in style.css)
 if (new URLSearchParams(location.search).has('mica')) document.documentElement.classList.add('mica');
 let fixture = null;
-const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Calm: the system's reduced motion (Windows «Эффекты анимации», read live) or core.txt's «less motion»
+// (data-reduced-motion from the hub theme). aura.txt has no switch of its own.
+const motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+const calm = () => motionQuery.matches || document.documentElement.hasAttribute('data-reduced-motion');
+// The view (sfera/view.js) draws the frame; app.js tells it what happened. Before the first render.
+AuraView.init({ calm, onEnhance: (v) => setEnhance(v), onSheetOpened: () => queueEq() });
+AuraView.visible(!LAUNCHED_HIDDEN); // = windowVisible's first value
 
 const PARAMS = [
-  // `short` is the label under the band in the equalizer; the full name shows above it on hover.
+  // `short` is the band's name above its knob in the equalizer; the full name shows in the head on hover.
   // Processing: everything about the voice that is not its frequency balance.
   { id: 'density', name: 'Плотность', short: 'Плотность', hint: 'Компрессор: тихое громче, громкое тише — ровный «дикторский» голос' },
   { id: 'excite', name: 'Блеск', short: 'Блеск', hint: 'Добавляет гармоники поверх голоса: звучит чётче и «дороже» даже в маленьких колонках' },
@@ -23,7 +29,7 @@ const PARAMS = [
   // These describe your room and your microphone technique, not a character, so presets leave them alone.
   { id: 'clean', name: 'Тишина в паузах', short: 'Паузы', hint: 'Глушит фон, пока вы молчите', global: true },
   { id: 'ns', name: 'Шумоподавление', short: 'Шум', hint: 'Нейросеть: до 60 чистит фон, выше — глушит всё, кроме голоса', global: true },
-  { id: 'pop', name: 'Анти-хлопок', short: 'Хлопки', hint: 'Смягчает удары «п» и «б» в микрофон', global: true },
+  { id: 'pop', name: 'Антихлопок', short: 'Хлопки', hint: 'Смягчает удары «п» и «б» в микрофон', global: true },
   { id: 'dereverb', name: 'Эхо комнаты', short: 'Эхо', hint: 'Убирает гулкость помещения', global: true },
 ];
 // The frequency equalizer: real bands in decibels — the one place the tone of the voice is set.
@@ -51,21 +57,23 @@ PARAMS.push(...TONE);
 // A preset is a frequency curve (the eight bands, dB) plus processing. Bands left out are flat.
 const PRESETS = {
   // Built by auto-setup from the user's own voice (state.autoPreset): the one meant to be used.
-  auto: { name: 'Под вас', hue: 262, v: null, eq: null },
+  auto: { name: 'Под вас', hue: 262, desc: 'Собран по вашему голосу', v: null, eq: null },
   // Close and natural: a little body, the box taken out, light control. Nothing calls attention to itself.
-  studio: { name: 'Подкаст', hue: 212, v: { density: 55, multiband: 40, sat: 25, excite: 15, deess: 55, space: 0, width: 0, pitch: 0 }, eq: { f100: 3, f400: -3, f3200: 2, f11000: 2 } },
+  studio: { name: 'Подкаст', hue: 212, desc: 'Близко и естественно', v: { density: 55, multiband: 40, sat: 25, excite: 15, deess: 55, space: 0, width: 0, pitch: 0 }, eq: { f100: 3, f400: -3, f3200: 2, f11000: 2 } },
   // The FM announcer: big lows, scooped lower middle, bright top, held firmly in place.
-  radio: { name: 'Эфир', hue: 28, v: { density: 78, multiband: 80, sat: 50, excite: 35, deess: 65, space: 0, width: 0, pitch: 0 }, eq: { f100: 5, f200: 2, f400: -4, f800: -2, f3200: 3, f6000: 2, f11000: 4 } },
+  radio: { name: 'Эфир', hue: 28, desc: 'Как диктор на радио', v: { density: 78, multiband: 80, sat: 50, excite: 35, deess: 65, space: 0, width: 0, pitch: 0 }, eq: { f100: 5, f200: 2, f400: -4, f800: -2, f3200: 3, f6000: 2, f11000: 4 } },
   // Cuts through game sound and music: lean lows, a lot of presence, dense.
-  crystal: { name: 'Стрим', hue: 176, v: { density: 80, multiband: 60, sat: 20, excite: 40, deess: 70, space: 0, width: 0, pitch: 0 }, eq: { f100: 2, f400: -3, f1600: 1, f3200: 5, f6000: 3, f11000: 3 } },
+  crystal: { name: 'Стрим', hue: 176, desc: 'Пробивается сквозь игру и музыку', v: { density: 80, multiband: 60, sat: 20, excite: 40, deess: 70, space: 0, width: 0, pitch: 0 }, eq: { f100: 2, f400: -3, f1600: 1, f3200: 5, f6000: 3, f11000: 3 } },
   // Late-night voice-over: deep and soft, the top rounded off, thick with low harmonics.
-  velvet: { name: 'Бархат', hue: 278, v: { density: 65, multiband: 55, sat: 70, excite: 10, deess: 70, space: 0, width: 0, pitch: 0 }, eq: { f100: 6, f200: 3, f400: -4, f3200: -1, f6000: -2, f11000: 2 } },
+  velvet: { name: 'Бархат', hue: 278, desc: 'Глубоко и мягко, для ночного эфира', v: { density: 65, multiband: 55, sat: 70, excite: 10, deess: 70, space: 0, width: 0, pitch: 0 }, eq: { f100: 6, f200: 3, f400: -4, f3200: -1, f6000: -2, f11000: 2 } },
   // The trailer: large, squeezed hard, with a room around it.
-  cinema: { name: 'Кино', hue: 348, v: { density: 85, multiband: 70, sat: 60, excite: 25, deess: 60, space: 18, width: 40, pitch: 0 }, eq: { f100: 6, f200: 2, f400: -3, f3200: 3, f11000: 4 } },
+  cinema: { name: 'Кино', hue: 348, desc: 'Большой голос, как в трейлере', v: { density: 85, multiband: 70, sat: 60, excite: 25, deess: 60, space: 18, width: 40, pitch: 0 }, eq: { f100: 6, f200: 2, f400: -3, f3200: 3, f11000: 4 } },
   // Almost untouched: for calls where the voice should simply be clear.
-  whisper: { name: 'Чистый', hue: 140, v: { density: 35, multiband: 20, sat: 0, excite: 10, deess: 50, space: 0, width: 0, pitch: 0 }, eq: { f100: 1, f400: -2, f3200: 2, f11000: 1 } },
-  custom: { name: 'Свой', hue: 44, v: null, eq: null }, // whatever the user last dialled in by hand
+  whisper: { name: 'Чистый', hue: 140, desc: 'Почти без обработки — просто чисто', v: { density: 35, multiband: 20, sat: 0, excite: 10, deess: 50, space: 0, width: 0, pitch: 0 }, eq: { f100: 1, f400: -2, f3200: 2, f11000: 1 } },
+  custom: { name: 'Свой', hue: 44, desc: 'Собран вашими руками', v: null, eq: null }, // whatever the user last dialled in by hand
 };
+// The moons around the orb, in this order; «Под вас» last, as in the concept. PRESETS keeps its own order (tray, hub).
+const MOON_ORDER = ['studio', 'radio', 'crystal', 'velvet', 'cinema', 'whisper', 'custom', 'auto'];
 
 // Microphone profiles: a corrective EQ for the capsule, applied before everything else.
 // Almost nobody publishes measured EQ for these microphones, so these are starting points built
@@ -92,6 +100,10 @@ const MIC_PROFILES = [
   { id: 'dynamic', name: 'Динамический (общий)', hp: 80, bands: [[350, -2, 1], [3500, 2.5, 0.8], [10000, 3, 0]] },
 ];
 const MIC_FLAT = { hp: 85, bands: [] };
+
+// «Цвет сферы» in Settings: follow the preset (null) or one of these hues, named in ORB_HUE_NAMES
+const ORB_HUES = [212, 262, 330, 28, 150, 190];
+const ORB_HUE_NAMES = ['Синий', 'Фиолетовый', 'Розовый', 'Оранжевый', 'Зелёный', 'Бирюзовый'];
 
 const STORE_KEY = 'aura.state.v1';
 const DEFAULTS = {
@@ -142,6 +154,7 @@ const DEFAULTS = {
   inputId: '',
   outputId: undefined, // undefined = never chosen → auto-detect a virtual cable
   monitorId: '',
+  orbHue: null, // «Цвет сферы»: null = the preset's hue, else one of ORB_HUES (aura.txt only, not in the hub)
 };
 
 // Before 0.15 the tone was three macro knobs (warmth, clarity, air) inside the preset. They are
@@ -178,6 +191,7 @@ function loadState() {
     merged.humHz = merged.humHz === 60 ? 60 : 50;
     merged.enhance = clamp(Math.round(Number(merged.enhance) || 0), 0, 100);
     merged.selfHear = !!merged.selfHear;
+    merged.orbHue = ORB_HUES.includes(merged.orbHue) ? merged.orbHue : null;
     return migrateTone(merged, saved);
   } catch {
     return structuredClone(DEFAULTS);
@@ -251,6 +265,17 @@ let holdingOriginal = false;
 let recording = false;
 let onSince = 0;
 let startFailed = false; // the microphone would not open while the module is installed
+let powerError = ''; // the start error, shown on the island with «Повторить» until the next start or «off»
+let moduleAttention = false; // the module card on «Настройки» needs the user (renderSystem)
+let moduleTitle = '';
+let verdictOn = null; // the auto-setup result card under the orb: { playing } or null
+let verdictTimer = 0;
+let building = false; // auto-setup is building the sound after listening
+let tuneAbort = false; // «Отменить» during auto-setup
+let tuneStartedAt = 0;
+let recStartedAt = 0;
+let sparkNext = false; // the next preset change came from a pointer click on a moon
+const muteOn = () => !!state.mute && sys.installed;
 
 // The microphone the profile is for: the one the module sits in, else the one the window records.
 function micName() {
@@ -332,10 +357,14 @@ async function pollSystem() {
   if (!window.auraSystem || TEST) return;
   const before = sys.installed;
   sys = await window.auraSystem.status();
-  setWindowVisible(sys.visible !== false);
+  if (fixture?.sys) sys = { ...sys, ...fixture.sys }; // dev only
+  // Shot windows are never shown: with --data the page behaves like a visible window (the orb and meters keep moving)
+  setWindowVisible(DATA ? true : sys.visible !== false);
   if (sys.installed !== before) {
     $('#outputId').disabled = sys.installed;
     $('#mute').disabled = !sys.installed; // only the module can silence the microphone for every program
+    renderMuteTitle();
+    renderMute();
     if (engine.running) await restartEngine();
     pushSystem();
     renderRoute();
@@ -357,7 +386,11 @@ function renderSystem() {
   const btn = $('#sysBtn');
   const alt = $('#sysAlt');
   card.hidden = !sys.available && !sys.installed;
-  if (card.hidden) return;
+  if (card.hidden) {
+    moduleAttention = false;
+    AuraView.attention({ setup: false });
+    return;
+  }
 
   // Give Windows a few seconds to load the module before calling it a failure. Parked in the tray, Aura holds no capture
   // of its own: with no other program on the microphone the module is not running, and that is no failure.
@@ -396,9 +429,11 @@ function renderSystem() {
     action = 'Убрать';
   }
   renderVoices();
-  card.classList.toggle('warn', silent || misplaced || !!sys.detached || !!sys.outdated);
+  moduleAttention = silent || misplaced || !!sys.detached || !!sys.outdated;
+  moduleTitle = title;
+  card.classList.toggle('warn', moduleAttention);
   // The card lives on the Settings page: flag the tab when it needs attention.
-  tabButtons.find((b) => b.dataset.tab === 'setup').classList.toggle('attention', silent || misplaced || !!sys.detached || !!sys.outdated);
+  AuraView.attention({ setup: moduleAttention });
   $('#sysTitle').textContent = title;
   $('#sysText').textContent = sysMessage || text;
   btn.textContent = sysBusy ? 'Подождите…' : action;
@@ -413,6 +448,12 @@ function renderSystem() {
     btn.textContent = 'Перенести сюда';
     btn.dataset.action = 'install';
   }
+  // The state chip and the art's colour; a working module shows a quiet «Убрать», anything to install is filled
+  const [chip, tone] = moduleAttention ? ['Нужно действие', 'warn'] : !sys.installed ? ['Не встроена', 'off'] : sys.alive ? ['Работает', 'ok'] : ['Встроена', 'off'];
+  $('#sysStateText').textContent = chip;
+  $('#sysState').className = 'mod-state ' + tone;
+  card.dataset.state = tone;
+  btn.classList.toggle('prominent', btn.dataset.action === 'install');
   renderGuide();
 }
 
@@ -441,21 +482,23 @@ $('#sysBtn').addEventListener('click', (e) => runSetup(e.currentTarget.dataset.a
 $('#sysAlt').addEventListener('click', () => runSetup('uninstall'));
 
 /* ───────── Status ───────── */
+// The island at the top is the app's only status line (AuraView.status draws it).
 const statusEl = $('#status');
 let flashTimer = 0;
 let statusHold = 0; // until then the 2-second poll leaves the line alone
-// kind: false (plain) | true (error) | 'warn'
-function setStatus(text, kind = false) {
+let statusKind = false;
+// kind: false (plain) | true (error) | 'warn'; opts: { tone, count, act: { label, run, prime }, big }
+function setStatus(text, kind = false, opts = {}) {
   clearTimeout(flashTimer);
   statusHold = 0;
-  statusEl.textContent = text;
-  statusEl.title = text; // the line is clamped; the tooltip always has all of it
-  statusEl.classList.toggle('error', kind === true);
-  statusEl.classList.toggle('warn', kind === 'warn');
+  statusKind = kind;
+  const tone = opts.tone || (kind === true ? 'error' : kind === 'warn' ? 'warn' : 'info');
+  AuraView.status({ text, tone, count: opts.count ?? null, act: opts.act || null, big: !!opts.big });
+  statusEl.title = text; // the island truncates; the tooltip always has all of it
 }
 // A message that stays long enough to be read, then gives the line back to the live status.
-function flash(text, kind = false, ms = kind ? 7000 : 4000) {
-  setStatus(text, kind);
+function flash(text, kind = false, ms = kind ? 7000 : 4000, opts = {}) {
+  setStatus(text, kind, opts);
   statusHold = performance.now() + ms;
   flashTimer = setTimeout(liveStatus, ms);
 }
@@ -467,20 +510,42 @@ function latencyText() {
   const ms = (state.g.ns > 0 ? (deep ? 30 : 10) : 0) + (state.g.dereverb > 0 ? 5 : 0) + (shifted ? 25 : 0);
   return ms ? `задержка около ${ms} мс` : 'без задержки';
 }
+// The resting text of the island: the first row that matches wins.
+const turnOn = { label: 'Включить', run: () => setPower(true), prime: true };
+let take = null; // a take being recorded on «Записи»: { rec, timer, started }
+const clockText = (ms) => {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 function liveStatus() {
-  if (!engine.running) return setStatus('Нажмите на сферу, чтобы включить');
-  if (engine.sampleMode) return setStatus('Играет проба — настраивайте звук');
+  // The start error first: it says why the orb shows «Повторить»; the mute stays visible on the red well
+  if (!engine.running && powerError) return setStatus(powerError, true, { tone: 'error', act: { label: 'Повторить', run: () => setPower(true), prime: true } });
+  if (muteOn()) return setStatus('Микрофон заглушён · вас не слышит ни одна программа', false, { tone: 'muted', act: { label: 'Вернуть', run: unmute } });
+  // A take records the microphone whatever page is open: the island says so, keeps the time and stops it
+  if (take) return setStatus('Идёт запись дубля', false, { tone: 'rec', count: clockText(performance.now() - take.started), act: { label: 'Остановить', run: () => take?.rec.stop() } });
+  if (!engine.running) return setStatus(sys.installed ? 'Выключено · голос идёт без обработки' : 'Нажмите на сферу, чтобы включить', false, { tone: 'off', act: turnOn });
+  if (engine.sampleMode) return setStatus('Играет проба · настраивайте звук — удерживайте «Оригинал», чтобы сравнить', false, { tone: 'live' });
   const c = engine.ctx;
   // Parked (see «The microphone in the tray»): with the window open the microphone would not come back to it; in the tray
   // with no program on the microphone the module is idle, not broken. Shown and on its way back: as usual below.
   if (sys.installed && engine.parked) {
-    if (micLost()) return setStatus(sys.alive ? 'В эфире · модуль работает, но микрофон не открывается этому окну' : 'В эфире · микрофон не открывается этому окну');
-    if (!sys.alive && !micWanted()) return setStatus('В эфире · модуль включится, как только микрофон возьмёт программа');
+    if (micLost()) return setStatus(sys.alive ? 'В эфире · модуль работает, но микрофон не открывается этому окну' : 'В эфире · микрофон не открывается этому окну', 'warn', { tone: 'warn' });
+    if (!sys.alive && !micWanted()) return setStatus('В эфире · модуль включится, как только микрофон возьмёт программа', false, { tone: 'live' });
+  }
+  if (sys.installed && moduleAttention) {
+    // On «Настройки» the card is right there: no pointer to it, and «Исправить» does what the card's button does
+    if (document.documentElement.dataset.route === 'setup') return setStatus(moduleTitle, 'warn', { tone: 'warn', act: { label: 'Исправить', run: () => $('#sysBtn').click() } });
+    return setStatus(`${moduleTitle} · подробности в «Настройках»`, 'warn', { tone: 'warn', act: { label: 'Исправить', run: () => { showTab('setup'); $('#sysBtn').focus(); } } });
   }
   // +12 ms: look-ahead of the compressor and the limiter.
-  if (sys.installed) return setStatus(sys.alive ? `В эфире · встроено в микрофон, ${latencyText()}` : 'В эфире · жду ответа модуля…');
+  if (sys.installed) return setStatus(sys.alive ? `В эфире · встроено в микрофон, ${latencyText()}` : 'В эфире · жду ответа модуля…', false, { tone: 'live' });
+  if (!devices.some((d) => d.kind === 'audiooutput' && d.deviceId === state.outputId)) {
+    // The module is the way the app recommends; the cable stays explained under «Выход в приложения» (#route)
+    if (sys.available) return setStatus('Голос не уходит в программы · встройте aura.txt в микрофон', 'warn', { tone: 'warn', act: { label: 'Встроить', run: () => { showTab('setup'); $('#sysBtn').focus(); } } });
+    return setStatus('Голос не уходит в программы · выберите «Выход в приложения»', 'warn', { tone: 'warn', act: { label: 'Выбрать', run: () => { showTab('setup'); $('#outputId').focus(); } } });
+  }
   const ms = Math.round((c.baseLatency + (c.outputLatency || 0)) * 1000 + 12);
-  setStatus(`В эфире · задержка около ${ms} мс`);
+  setStatus(`В эфире · задержка около ${ms} мс`, false, { tone: 'live' });
 }
 
 // What went wrong, in words a person can act on — never a raw exception.
@@ -500,7 +565,9 @@ async function setPower(on) {
   busy = true;
   try {
     if (on && !engine.running) {
-      setStatus('Запускаю…');
+      powerError = '';
+      AuraView.power({ on: false, starting: true, muted: muteOn(), key: state.hotkeys?.power || '' });
+      setStatus('Запускаю…', false, { tone: 'off' });
       // Switched on in the tray with the module (autostart, a hotkey): the microphone waits for the window (see micWanted).
       const parked = sys.installed && !TEST && !micWanted();
       await engine.start(state, { test: TEST, system: sys.installed, parked });
@@ -511,6 +578,10 @@ async function setPower(on) {
     } else if (!on && engine.running) {
       await engine.stop();
     }
+    if (!on) {
+      powerError = '';
+      hideVerdict();
+    }
     state.on = on;
   } catch (err) {
     console.error('engine start failed:', err?.name, err?.message);
@@ -518,7 +589,8 @@ async function setPower(on) {
     state.on = false;
     const denied = err?.name === 'NotAllowedError' || err?.name === 'NotFoundError';
     startFailed = sys.installed && !denied;
-    setStatus(startFailed ? 'Микрофон не открывается: Windows не смогла запустить модуль Aura.' : denied ? 'Нет доступа к микрофону. Проверьте, что он подключён и разрешён в Windows.' : friendlyError(err), true);
+    powerError = startFailed ? 'Микрофон не открывается: Windows не смогла запустить модуль aura.txt.' : denied ? 'Нет доступа к микрофону. Проверьте, что он подключён и разрешён в Windows.' : friendlyError(err);
+    setStatus(powerError, true, { tone: 'error', act: { label: 'Повторить', run: () => setPower(true), prime: true } });
   }
   busy = false;
   save();
@@ -706,6 +778,7 @@ async function applyHubSetting(key, value) {
     $('#mute').checked = state.mute = !!value;
     save();
     pushSystem();
+    renderMute();
     return reportToTray();
   }
   const el = HUB_SWITCHES.includes(key) || HUB_SELECTS.includes(key) ? $('#' + key) : null;
@@ -730,7 +803,18 @@ function applyHubTheme(theme) {
   for (const [name, value] of vars) {
     if (value) root.style.setProperty(name, value); else root.style.removeProperty(name);
   }
+  // Filled buttons carry dark ink on the light default; a dark family accent needs white ink instead (WCAG contrast)
+  if (accent) root.style.setProperty('--sf-act-ink', contrast(accent, '#0B1622') >= contrast(accent, '#ffffff') ? '#0B1622' : '#ffffff');
+  else root.style.removeProperty('--sf-act-ink');
   root.toggleAttribute('data-reduced-motion', !!theme?.reducedMotion);
+}
+function luminance(hex) {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function contrast(a, b) {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
 }
 function startHubSettings() {
   const bridge = window.auraSystem;
@@ -755,7 +839,8 @@ function startHubSettings() {
     publishHubSettings();
   });
   bridge.onHubTheme(applyHubTheme);
-  bridge.hubTheme().then(applyHubTheme, () => {});
+  // Dev runs never start the hub: its null theme would wipe the fixture's accent and «less motion»
+  if (!DATA) bridge.hubTheme().then(applyHubTheme, () => {});
   // Anything changed in this window by hand reaches the launcher too
   document.addEventListener('change', publishHubSettings);
   setInterval(publishHubSettings, 3000); // and what changes without a click: the module appearing, a select being filled
@@ -782,32 +867,57 @@ function renderPower() {
   const on = engine.running;
   reportToTray();
   document.body.classList.toggle('on', on);
-  powerBtn.setAttribute('aria-pressed', String(on));
-  powerBtn.setAttribute('aria-label', on ? 'Выключить обработку голоса' : 'Включить обработку голоса');
   if (!on) holdCompare(false);
-  $('#compare').disabled = !on;
-  $('#sample').disabled = !on;
-  $('#tune').disabled = !on;
+  for (const id of ['#compare', '#compare2', '#compareFit', '#compareCustom', '#sample', '#sample2', '#tune']) $(id).disabled = !on;
+  AuraView.power({ on, starting: false, error: !!powerError && !on, muted: muteOn(), key: state.hotkeys?.power || '' });
   renderSample();
-  if (on || !statusEl.classList.contains('error')) liveStatus();
+  liveStatus();
+  renderChain();
 }
-powerBtn.addEventListener('click', () => setPower(!engine.running));
+// The orb on «Голос» and the puck in the nest are the same power switch
+const powerClick = () => (powerError ? setPower(true) : setPower(!engine.running));
+powerBtn.addEventListener('click', powerClick);
+$('#puck').addEventListener('click', powerClick);
+// «Заглушить»: the well, the hotkey, the tray and the hub all end up here
+function renderMute() {
+  AuraView.power({ on: engine.running, starting: false, error: !!powerError && !engine.running, muted: muteOn(), key: state.hotkeys?.power || '' });
+  if (performance.now() > statusHold) liveStatus();
+}
+function renderMuteTitle() {
+  const key = state.hotkeys?.mute;
+  $('#qMute').title = $('#mute').disabled ? 'Нужен модуль в микрофоне: встройте его в «Настройках».' : `Тишина для всех программ${key ? ` · ${key}` : ''}`;
+}
+$('#qMon').title = 'Ваш голос в наушниках. Только в наушниках, иначе будет эхо';
+// «Вернуть» on the island: the same path as the hub's mute
+function unmute() {
+  if (!sys.installed) return;
+  $('#mute').checked = state.mute = false;
+  save();
+  pushSystem();
+  renderMute();
+  reportToTray();
+}
 
-/* ───────── Presets ───────── */
+/* ───────── Presets: the moons around the orb ───────── */
 const presetsEl = $('#presets');
-for (const [id, p] of Object.entries(PRESETS)) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.textContent = p.name;
-  b.dataset.id = id;
-  b.style.setProperty('--h', p.hue);
-  b.setAttribute('role', 'radio');
-  b.addEventListener('click', () => selectPreset(id));
-  presetsEl.append(b);
+presetsEl.addEventListener('click', (e) => {
+  const m = e.target.closest('.moon');
+  if (!m) return;
+  if (m.classList.contains('locked')) return startAutoMoon();
+  // Keyboard (arrows, Enter, Space) gives detail 0: a quiet change, no spark
+  sparkNext = e.detail > 0;
+  selectPreset(m.dataset.id);
+  sparkNext = false;
+});
+// The locked «Под вас» moon starts auto-setup (tray and hub only ever select presets, never measure)
+function startAutoMoon() {
+  if (!engine.running) return flash('Сначала включите сферу · автонастройка слушает микрофон', 'warn', 5000, { act: turnOn });
+  if (!tuning && !recording && !building) tuneBtn.click();
 }
 function selectPreset(id) {
   if (!PRESETS[id]) return;
   if (id === 'auto' && !state.autoPreset) return flash('Нажмите «Автонастройка» — она соберёт звук под ваш голос', true, 6000);
+  if (id !== state.preset) hideVerdict();
   state.preset = id;
   const from = id === 'custom' ? state.custom || { v: state.v, eq: state.eq } : id === 'auto' ? state.autoPreset : PRESETS[id];
   state.v = { pitch: 0, ...from.v };
@@ -818,19 +928,55 @@ function selectPreset(id) {
   save();
   reportToTray();
 }
+// The orb's colour: «Цвет сферы» when one is picked in Settings, else the preset's own
+const orbHue = () => state.orbHue ?? (PRESETS[state.preset] || PRESETS.studio).hue;
 function renderPreset() {
   const p = PRESETS[state.preset] || PRESETS.studio;
-  for (const b of presetsEl.children) b.setAttribute('aria-checked', String(b.dataset.id === state.preset));
+  AuraView.moons(MOON_ORDER.map((id) => ({ id, name: PRESETS[id].name, hue: PRESETS[id].hue, desc: PRESETS[id].desc, locked: id === 'auto' && !state.autoPreset })), state.preset);
+  $('#presetSub').textContent = p.desc;
   const title = $('#presetTitle');
   if (title.textContent !== p.name) {
     title.textContent = p.name;
-    if (!REDUCED_MOTION && windowVisible && !document.body.classList.contains('intro-on')) {
+    if (!calm() && windowVisible && !document.body.classList.contains('intro-on')) {
       for (const a of title.getAnimations()) a.cancel();
-      title.animate([{ opacity: 0, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      title.animate([{ opacity: 0, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }], { duration: 167, easing: 'cubic-bezier(0, 0, 0, 1)' });
     }
   }
-  document.documentElement.style.setProperty('--hue', p.hue);
+  document.documentElement.style.setProperty('--hue', orbHue());
+  AuraView.preset({ id: state.preset, name: p.name, hue: orbHue() }, { spark: sparkNext });
 }
+// Windows «Эффекты анимации» switched while the app runs: the orb and the view read calm() each time, one redraw is enough
+motionQuery.addEventListener('change', () => renderPreset());
+
+/* ───────── «Цвет сферы» (Settings): follow the preset, or one of six fixed hues ───────── */
+const orbHueEl = $('#orbHue');
+function renderOrbHue() {
+  if (!orbHueEl.children.length) {
+    const swatch = (hue, name) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.dataset.hue = hue === null ? '' : String(hue);
+      b.title = name;
+      b.setAttribute('aria-label', name);
+      if (hue === null) b.className = 'follow';
+      else b.style.setProperty('--h', String(hue));
+      return b;
+    };
+    orbHueEl.append(swatch(null, 'Как у звука'), ...ORB_HUES.map((h, i) => swatch(h, ORB_HUE_NAMES[i])));
+  }
+  for (const b of orbHueEl.children) b.setAttribute('aria-checked', String((b.dataset.hue === '' ? null : Number(b.dataset.hue)) === state.orbHue));
+  rovingTabs(orbHueEl);
+  $('#orbHueNote').textContent = state.orbHue === null ? 'Как у звука — меняется вместе с готовым звуком' : ORB_HUE_NAMES[ORB_HUES.indexOf(state.orbHue)];
+}
+orbHueEl.addEventListener('click', (e) => {
+  const b = e.target.closest('[role=radio]');
+  if (!b) return;
+  state.orbHue = Number(b.dataset.hue) || null;
+  save();
+  renderPreset();
+  renderOrbHue();
+});
 
 /* ───────── Preset files ───────── */
 $('#presetSave').addEventListener('click', async () => {
@@ -858,7 +1004,9 @@ $('#presetLoad').addEventListener('click', async () => {
 const fill = (input) => {
   const p = ((input.value - input.min) / (input.max - input.min)) * 100;
   input.style.setProperty('--p', `${p}%`);
-  if (input._eq) queueEq(); // the curve follows its handles
+  if (!input._eq) return;
+  input.classList.toggle('zero', Number(input.value) === 0); // an empty amount bar shows no stray thumb (sfera.css)
+  queueEq(); // the curve follows its handles
 };
 const slidersEl = $('#sliders');
 const sliderInputs = {};
@@ -874,6 +1022,7 @@ const show = (p, v) => (p.format ? p.format(Number(v)) : String(v));
 // glowing curve runs through the handles, so a character reads as a shape. Two banks: what the
 // voice is like (presets move these) and what the room needs (they stay yours).
 const EQ_IDLE = ['Эквалайзер голоса', 'Две ручки — «Бас и верх». Тоньше — во вкладке «Частоты». Наведите на полосу — здесь появится, что она меняет'];
+const EQ_IDLE_HOVER = 'Наведите на полосу — здесь появится, что она меняет'; // «Частоты» and «Обработка»: only the last sentence fits them
 slidersEl.innerHTML = `<div class="eq-head"><b id="eqName"></b><em id="eqValue"></em><small id="eqHint"></small></div>
 <div class="eq-tools"><div class="segmented eq-tabs" id="eqTabs" role="radiogroup" aria-label="Что показывает эквалайзер"><button type="button" role="radio" data-bank="simple">Бас и верх</button><button type="button" role="radio" data-bank="freq">Частоты</button><button type="button" role="radio" data-bank="tone">Обработка</button></div><button type="button" class="link" id="eqReset">Сбросить частоты</button></div>
 <div class="eq-body"><svg class="eq-curve" aria-hidden="true"><defs><linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="eq-stop-a"/><stop offset="1" class="eq-stop-b"/></linearGradient></defs></svg>
@@ -881,17 +1030,26 @@ slidersEl.innerHTML = `<div class="eq-head"><b id="eqName"></b><em id="eqValue">
 const eqSvg = slidersEl.querySelector('svg');
 const eqBody = slidersEl.querySelector('.eq-body');
 const eqBanks = [...slidersEl.querySelectorAll('.eq-bank')].map((el) => {
-  const make = (cls) => {
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const make = (cls, tag = 'path') => {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', tag);
     path.setAttribute('class', cls);
     eqSvg.append(path);
     return path;
   };
-  return { el, inputs: [], area: make('eq-area'), line: make('eq-line') };
+  // The decibel banks get a scale: ±6 dB lines and a dashed 0 dB line with its label. Amount banks have no curve.
+  const db = el.dataset.bank === 'simple' || el.dataset.bank === 'freq';
+  const scale = db ? { grid: make('eq-grid'), zero: make('eq-zero'), label: make('eq-zero-label', 'text') } : {};
+  if (db) scale.label.textContent = '0 дБ';
+  const bankEls = { el, inputs: [], db, ...scale, area: make('eq-area'), line: make('eq-line') };
+  if (db) eqSvg.append(scale.label); // over the curve, with a halo: the curve may pass right through it
+  return bankEls;
 });
+let eqShown = null; // the band the head describes, or null (idle)
 const eqShow = (p, input) => {
+  eqShown = p;
+  slidersEl.querySelector('.eq-head').classList.toggle('idle', !p);
   $('#eqName').textContent = p ? p.name : EQ_IDLE[0];
-  $('#eqHint').textContent = p ? p.hint : EQ_IDLE[1];
+  $('#eqHint').textContent = p ? p.hint : state.eqTab === 'freq' || state.eqTab === 'tone' ? EQ_IDLE_HOVER : EQ_IDLE[1];
   $('#eqValue').textContent = p ? show(p, Math.round(input.value)) : '';
 };
 eqShow(null);
@@ -902,9 +1060,14 @@ function drawEq() {
   if (!box.width) return; // the page is hidden; the resize observer redraws when it comes back
   eqSvg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
   for (const b of eqBanks) {
-    if (!b.el.offsetParent) { // the bank is switched away
+    if (!b.el.offsetParent || !b.db) { // the bank is switched away, or it holds amounts, not decibels
       b.line.setAttribute('d', '');
       b.area.setAttribute('d', '');
+      if (b.db) {
+        b.grid.setAttribute('d', '');
+        b.zero.setAttribute('d', '');
+        b.label.textContent = '';
+      }
       continue;
     }
     let floor = 0;
@@ -915,8 +1078,9 @@ function drawEq() {
       return [r.left + r.width / 2 - box.left, floor - 8 - f * (r.height - 16)]; // 8 = the handle's radius
     });
     const edge = b.el.getBoundingClientRect();
+    const GUTTER = 34; // the dB banks keep a strip on the right for the scale's label (pages.css), nothing else is drawn there
     const x0 = edge.left - box.left;
-    const x1 = edge.right - box.left;
+    const x1 = edge.right - box.left - GUTTER;
     const all = [[x0, pts[0][1]], ...pts, [x1, pts[pts.length - 1][1]]];
     let d = `M${all[0][0]},${all[0][1]}`;
     for (let i = 1; i < all.length; i++) {
@@ -927,6 +1091,15 @@ function drawEq() {
     }
     b.line.setAttribute('d', d);
     b.area.setAttribute('d', `${d}L${x1},${floor}L${x0},${floor}Z`);
+    // The scale, with the same maths as the handles: 0 dB in the middle of the travel, ±6 dB at the quarters
+    const fr = b.inputs[0].parentElement.getBoundingClientRect();
+    const yAt = (q) => (floor - 8 - q * (fr.height - 16)).toFixed(1);
+    const line = (y) => `M${x0.toFixed(1)},${y}L${x1.toFixed(1)},${y}`;
+    b.grid.setAttribute('d', line(yAt(0.25)) + line(yAt(0.75)));
+    b.zero.setAttribute('d', line(yAt(0.5)));
+    b.label.textContent = '0 дБ';
+    b.label.setAttribute('x', (edge.right - box.left).toFixed(1)); // in the gutter right of the curve, centred on the dashed line
+    b.label.setAttribute('y', (Number(yAt(0.5)) + 4).toFixed(1));
   }
 }
 const queueEq = () => {
@@ -938,9 +1111,10 @@ eqBody.addEventListener('pointerleave', () => {
 });
 for (const p of PARAMS) {
   const label = document.createElement('label');
-  label.className = 'band';
+  label.className = p.min < 0 && !p.eq && !p.tone ? 'band mid' : 'band'; // «Тон» goes both ways: its bar fills from the middle
   label.title = p.hint;
-  label.innerHTML = `<em></em><span class="fader"><input type="range" min="${p.min ?? 0}" max="${p.max ?? 100}" step="1" aria-orientation="vertical"></span><b>${p.short}</b>`;
+  // Evolution: the name and the value together above the knob column, the name on top
+  label.innerHTML = `<span class="band-top"><b>${p.short}</b><em></em></span><span class="fader"><input type="range" min="${p.min ?? 0}" max="${p.max ?? 100}" step="1" aria-orientation="vertical"></span>`;
   const input = label.querySelector('input');
   const value = label.querySelector('em');
   input._eq = true;
@@ -960,6 +1134,7 @@ for (const p of PARAMS) {
       // Hand-tuning a sound turns it into the user's own preset, so it is never lost.
       state.custom = { v: { ...state.v }, eq: { ...state.eq } };
       if (state.preset !== 'custom') {
+        hideVerdict();
         state.preset = 'custom';
         renderPreset();
         reportToTray();
@@ -968,6 +1143,7 @@ for (const p of PARAMS) {
     applyAll();
     save();
     if (p.id === 'ns' || p.id === 'dereverb' || p.id === 'pitch') liveStatus();
+    renderChain(); // every band, so «Шум» in the room bank reaches the chain too
   });
   // Without the module, noise suppression is the browser's own and belongs to the capture: reopen the microphone.
   if (p.id === 'ns') {
@@ -978,12 +1154,39 @@ for (const p of PARAMS) {
   sliderInputs[p.id] = { input, value };
   eqBank.el.append(label);
 }
+/* Radio groups of buttons (role=radiogroup): one Tab stop on the chosen one, arrows and Home/End move and choose,
+ * as in Windows. The page tabs and the presets keep their own handler (they also move the view). */
+const RADIO_GROUPS = ['#eqTabs', '#humHz', '#partyWhere', '#partySrc', '#catalogFeeds', '#orbHue'];
+function radiosOf(group) {
+  return [...group.querySelectorAll('[role=radio]')].filter((b) => !b.hidden && !b.disabled);
+}
+function rovingTabs(group) {
+  const items = [...group.querySelectorAll('[role=radio]')];
+  const on = items.find((b) => b.getAttribute('aria-checked') === 'true') || radiosOf(group)[0];
+  for (const b of items) b.tabIndex = b === on ? 0 : -1;
+}
+for (const sel of RADIO_GROUPS) {
+  rovingTabs($(sel)); // one Tab stop from the start; each group's own render moves it to the chosen button
+  $(sel).addEventListener('keydown', (e) => {
+    const items = radiosOf(e.currentTarget);
+    const at = items.indexOf(document.activeElement);
+    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (to === undefined || at < 0) return;
+    e.preventDefault();
+    const next = items[(to + items.length) % items.length];
+    next.focus();
+    next.click();
+  });
+}
+
 // «Характер» and «Частоты» share the left side of the card; the room bank stays.
 function showEqTab(tab) {
   state.eqTab = ['simple', 'freq', 'tone'].includes(tab) ? tab : 'simple';
   for (const b of $('#eqTabs').children) b.setAttribute('aria-checked', String(b.dataset.bank === state.eqTab));
+  rovingTabs($('#eqTabs'));
   for (const b of eqBanks) if (b.el.dataset.bank) b.el.hidden = b.el.dataset.bank !== state.eqTab;
   $('#eqReset').hidden = state.eqTab === 'tone' || !FREQS.some((p) => state.eq[p.id]);
+  if (!eqShown) eqShow(null); // the idle line belongs to the tab
   queueEq();
 }
 $('#eqTabs').addEventListener('click', (e) => {
@@ -995,6 +1198,7 @@ $('#eqTabs').addEventListener('click', (e) => {
 $('#eqReset').addEventListener('click', () => {
   state.eq = {};
   state.custom = { v: { ...state.v }, eq: {} };
+  if (state.preset !== 'custom') hideVerdict();
   state.preset = 'custom';
   renderPreset();
   reportToTray();
@@ -1015,6 +1219,7 @@ function renderSliders(animate = false) {
     value.textContent = show(p, to);
     return { input, from: Number(input.value), to };
   });
+  renderChain();
   const settle = () => {
     for (const r of rows) {
       r.input.step = '1';
@@ -1022,11 +1227,11 @@ function renderSliders(animate = false) {
       fill(r.input);
     }
   };
-  if (!animate || REDUCED_MOTION || !windowVisible || !slidersEl.offsetParent) return settle();
+  if (!animate || calm() || !windowVisible || !slidersEl.offsetParent) return settle();
   for (const r of rows) r.input.step = 'any'; // fractional positions, for the length of the glide only
   const t0 = performance.now();
   const tick = (now) => {
-    const t = Math.min(1, (now - t0) / 280);
+    const t = Math.min(1, (now - t0) / 250);
     const e = 1 - Math.pow(1 - t, 4);
     for (const r of rows) {
       r.input.value = r.from + (r.to - r.from) * e;
@@ -1060,13 +1265,21 @@ for (const id of ['inGain', 'outGain']) {
 for (const id of ['auto', 'mute', 'monitor']) {
   const box = $(`#${id}`);
   box.checked = state[id];
-  box.addEventListener('change', () => {
+  box.addEventListener('change', (e) => {
     state[id] = box.checked;
     save();
     applyAll();
-    if (id === 'mute') reportToTray();
+    if (id === 'auto') renderChain();
+    if (id === 'mute') {
+      reportToTray();
+      renderMute();
+    }
     // Hearing oneself needs the capture even in the tray (the hub can switch it there); switched on, a person is asking.
-    if (id === 'monitor') syncMic(box.checked);
+    if (id === 'monitor') {
+      syncMic(box.checked);
+      // The user's own click (the hub dispatches an untrusted event): a word about the echo
+      if (box.checked && e.isTrusted) flash('Слышите себя · только в наушниках, иначе будет эхо', false, 3500);
+    }
   });
 }
 
@@ -1079,10 +1292,15 @@ const VIRTUAL = [
 const real = (d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications';
 const cleanLabel = (d) => d.label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '') || 'Устройство без названия';
 
+// A select's tooltip: the chosen option and its detail, if it has one (RNNoise, LUFS…); the closed select may cut it
+function optionTip(el) {
+  const o = el.selectedOptions[0];
+  return o ? (o.title ? `${o.textContent} · ${o.title}` : o.textContent) : '';
+}
 function fillSelect(el, items, selected, firstLabel) {
   el.replaceChildren(new Option(firstLabel, ''), ...items.map((d) => new Option(cleanLabel(d), d.deviceId)));
   el.value = items.some((d) => d.deviceId === selected) ? selected : '';
-  el.title = el.selectedOptions[0]?.textContent || '';
+  el.title = optionTip(el);
 }
 
 async function refreshDevices() {
@@ -1106,21 +1324,29 @@ async function refreshDevices() {
 
 function renderRoute() {
   const el = $('#route');
+  const out = devices.find((d) => d.kind === 'audiooutput' && d.deviceId === state.outputId);
+  // Without the module the voice needs an output device: its row is marked until one that exists is chosen. With the
+  // module none is needed, and the select says so rather than showing a greyed «Не выбран»
+  const outSel = $('#outputId');
+  outSel.closest('.field').classList.toggle('need', !sys.installed && !out);
+  outSel.options[0].textContent = sys.installed ? 'Не нужен' : 'Не выбран';
+  outSel.value = !sys.installed && out ? state.outputId : '';
+  outSel.title = optionTip(outSel);
+  $('#outputNote').hidden = !sys.installed;
   if (sys.installed) {
     el.classList.remove('warn');
     el.textContent = 'aura.txt встроена в микрофон: в Discord, OBS и играх ничего переключать не нужно, выбирайте свой обычный микрофон.';
     return;
   }
-  const out = devices.find((d) => d.kind === 'audiooutput' && d.deviceId === state.outputId);
   el.classList.toggle('warn', !out);
   if (!out) {
-    el.textContent = 'Выберите «Выход в приложения» — виртуальное аудиоустройство, через которое голос попадёт в Discord, OBS и игры. Если такого нет, установите бесплатный VB-CABLE и выберите здесь «CABLE Input».';
+    el.textContent = 'Выберите «Выход в приложения» — виртуальное аудиоустройство, через которое голос попадёт в Discord, OBS и игры. Если такого нет, установите бесплатный VB-Cable и выберите здесь «CABLE Input».';
     return;
   }
   const virtual = VIRTUAL.find((v) => v.re.test(out.label));
   el.textContent = virtual
     ? `Готово: в Discord, OBS или игре выберите микрофон «${virtual.mic}» — туда идёт уже обработанный голос.`
-    : `Голос идёт в «${cleanLabel(out)}». Если это колонки или наушники, собеседники его не услышат — нужен виртуальный кабель (например, VB-CABLE).`;
+    : `Голос идёт в «${cleanLabel(out)}». Если это колонки или наушники, собеседники его не услышат — нужен виртуальный кабель (например, VB-Cable).`;
 }
 
 $('#inputId').addEventListener('change', async (e) => {
@@ -1152,16 +1378,27 @@ navigator.mediaDevices.addEventListener('devicechange', () => {
 });
 
 document.addEventListener('change', (e) => {
-  if (e.target.tagName === 'SELECT') e.target.title = e.target.selectedOptions[0]?.textContent || '';
+  if (e.target.tagName === 'SELECT') e.target.title = optionTip(e.target);
 });
 
 /* ───────── Compare (hold) ───────── */
-const compareBtn = $('#compare');
+// «Оригинал» is on the stage, in «Тонкая настройка», in «Примерка» and in «Свой голос»: four buttons, one hold
+const HOLD_BTNS = ['#compare', '#compare2', '#compareFit', '#compareCustom'].map((s) => $(s));
 let held = false;
-const holdCompare = (on) => {
+const holdCompare = (on, btn = null) => {
   if (on === held) return; // releases that were never presses change nothing
   held = on;
-  compareBtn.classList.toggle('held', on);
+  for (const b of HOLD_BTNS) b.classList.toggle('held', on && b === btn);
+  AuraView.compare(on);
+  if (!tuning && !recording) {
+    if (on) {
+      setStatus('Оригинал · так звучит микрофон без обработки', false, { tone: 'tune' });
+      statusHold = Infinity; // the 2-second poll leaves it alone while held
+    } else if (statusHold === Infinity) {
+      statusHold = 0;
+      liveStatus();
+    }
+  }
   if (on) {
     // The processing lives in the microphone: switch it off there for as long as the button is held.
     if (sys.installed && !engine.sampleMode) holdingOriginal = true;
@@ -1176,15 +1413,17 @@ const holdCompare = (on) => {
   }
   pushSystem();
 };
-compareBtn.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || tuning) return; // auto-setup is measuring the raw microphone right now
-  compareBtn.setPointerCapture(e.pointerId);
-  holdCompare(true);
-});
-for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) compareBtn.addEventListener(ev, () => holdCompare(false));
-compareBtn.addEventListener('keydown', (e) => (e.key === ' ' || e.key === 'Enter') && !e.repeat && !tuning && holdCompare(true));
-compareBtn.addEventListener('keyup', () => holdCompare(false));
-compareBtn.addEventListener('blur', () => holdCompare(false));
+for (const compareBtn of HOLD_BTNS) {
+  compareBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || tuning) return; // auto-setup is measuring the raw microphone right now
+    compareBtn.setPointerCapture(e.pointerId);
+    holdCompare(true, compareBtn);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) compareBtn.addEventListener(ev, () => holdCompare(false));
+  compareBtn.addEventListener('keydown', (e) => (e.key === ' ' || e.key === 'Enter') && !e.repeat && !tuning && holdCompare(true, compareBtn));
+  compareBtn.addEventListener('keyup', () => holdCompare(false));
+  compareBtn.addEventListener('blur', () => holdCompare(false));
+}
 addEventListener('blur', () => holdCompare(false)); // Alt+Tab while holding
 
 /* ───────── Sample loop ─────────
@@ -1245,15 +1484,21 @@ function startSample(mono) {
   renderSample();
 }
 const sampleBtn = $('#sample');
+// «Записать пробу» is on the stage and in «Тонкая настройка»
+const SAMPLE_BTNS = ['#sample', '#sample2'].map((s) => $(s));
+let recLeft = 0; // seconds left of the take being recorded
 // The fitting room: the user's own phrase loops, and every voice clicked is heard on it at once —
 // no talking, no hearing oneself late through the headphones.
 function renderFit() {
   const on = engine.sampleMode;
-  const btn = $('#fitBtn');
-  btn.textContent = on ? 'Закончить' : 'Примерить';
-  btn.classList.toggle('live', on);
+  // «Примерить» on the page and in the head of «Свой голос» (the page is out of reach while the sheet is open)
+  for (const btn of [$('#fitBtn'), $('#fitCustom')]) {
+    btn.textContent = on ? 'Закончить' : 'Примерить';
+    btn.classList.toggle('live', on);
+  }
+  $('#fitCard').classList.toggle('on', on);
   $('#fitText').textContent = on
-    ? 'Играет ваша запись. Нажимайте голоса — она сразу зазвучит по-новому. Кнопка «Оригинал» вверху возвращает ваш настоящий голос, пока её держите.'
+    ? 'Играет ваша запись. Нажимайте голоса — она сразу зазвучит по-новому. «Оригинал» возвращает ваш настоящий голос, пока его держите.'
     : `Ваша запись заиграет по кругу, а голоса будут меняться на ней по нажатию.${state.voiceF0 ? ` Девушка, Парень, Ребёнок, Великан и Демон подстроены под высоту вашего голоса (${state.voiceF0} Гц).` : ' После «Автонастройки» голоса подстроятся под высоту вашего голоса.'}`;
 }
 $('#fitBtn').addEventListener('click', async () => {
@@ -1272,18 +1517,30 @@ $('#fitBtn').addEventListener('click', async () => {
   if (stored) startSample(new Float32Array(stored));
   else sampleBtn.click(); // nothing recorded yet: record six seconds first
 });
+$('#fitCustom').addEventListener('click', () => $('#fitBtn').click()); // one handler: with no take yet it records one first
 function renderSample() {
   renderFit();
-  sampleBtn.classList.toggle('live', engine.sampleMode || recording);
-  if (!recording) sampleBtn.textContent = engine.sampleMode ? 'Остановить пробу' : 'Записать пробу';
+  const loop = engine.sampleMode && !recording;
+  for (const b of SAMPLE_BTNS) {
+    b.classList.toggle('rec', recording);
+    b.classList.toggle('loop', loop);
+    b.querySelector('use').setAttribute('href', loop ? '#i-stop' : '#i-record');
+    // The label only: the button also holds its icon
+    b.querySelector('.pill-lab').textContent = recording ? `Запись… ${recLeft || 6}` : loop ? 'Остановить пробу' : 'Записать пробу';
+  }
+  // The take the verdict talks about has stopped playing: the card has nothing left to say
+  if (!engine.sampleMode && verdictOn?.playing) hideVerdict();
 }
-sampleBtn.addEventListener('click', async () => {
+const sampleClick = async () => {
   if (recording || !engine.running) return;
   if (engine.sampleMode) {
     engine.stopSample();
     sampleRaw = sampleRendered = null;
   } else {
+    hideVerdict();
     recording = true;
+    recStartedAt = 0; // set when the take really starts (after the microphone and the module are ready)
+    recLeft = 6;
     renderSample();
     await syncMic(true); // shown from the tray a moment ago: the microphone may still be on its way back
     if (!engine.running || engine.parked) { // still parked: the microphone would not open (micApply said why)
@@ -1296,9 +1553,15 @@ sampleBtn.addEventListener('click', async () => {
       pushSystem();
       await new Promise((r) => setTimeout(r, 400));
     }
-    setStatus('Говорите — идёт запись');
+    recStartedAt = performance.now();
+    setStatus('Говорите · идёт запись', false, { tone: 'rec', count: 6 });
+    if (DATA) console.log('[dev] sample started');
     try {
-      await engine.recordSample(6, (s) => (sampleBtn.textContent = `Запись… ${s}`));
+      await engine.recordSample(6, (s) => {
+        recLeft = s;
+        setStatus('Говорите · идёт запись', false, { tone: 'rec', count: s });
+        renderSample();
+      });
       sampleRaw = sampleRendered = null;
       if (sys.installed && (await window.auraSystem.renderAvailable())) {
         const b = engine.sampleBuf;
@@ -1316,12 +1579,14 @@ sampleBtn.addEventListener('click', async () => {
       console.error('sample failed:', err?.message);
     }
     recording = false;
+    recLeft = 0;
   }
   syncBypass();
   pushSystem();
   renderSample();
   liveStatus();
-});
+};
+for (const b of SAMPLE_BTNS) b.addEventListener('click', sampleClick);
 
 /* ───────── Soundboard ─────────
  * A pad decodes its file to mono 48 kHz, hands it to the module (which mixes it into the
@@ -1334,7 +1599,7 @@ const padPlaying = new Map(); // source → pad id: which pads are sounding now 
 // The key shown on a pad: its own, or Ctrl+Alt+digit for the first nine.
 const padKey = (pad, index) => pad.key || (index < 9 ? `Ctrl+Alt+${index + 1}` : '');
 // On the pad itself only the final key fits; the full combination is in the tooltip and the menu.
-const KEY_NAMES = { PageDown: 'PgDn', PageUp: 'PgUp', Insert: 'Ins', Space: '␣', Left: '←', Right: '→', Up: '↑', Down: '↓' };
+const KEY_NAMES = { PageDown: 'PgDn', PageUp: 'PgUp', Insert: 'Ins', Space: 'Пробел', Left: '←', Right: '→', Up: '↑', Down: '↓' };
 const shortKey = (accel) => {
   const key = accel.split('+').pop();
   return KEY_NAMES[key] || key.replace(/^num/, 'Num');
@@ -1421,23 +1686,47 @@ function renderPads() {
     })
   );
   // Show the change as movement: pads slide from where they were, a new one fades in.
-  if (padsDrawn && !REDUCED_MOTION && windowVisible && padsEl.offsetParent) {
+  if (padsDrawn && !calm() && windowVisible && padsEl.offsetParent) {
     for (const el of padsEl.children) {
       const was = before.get(el._pad);
       if (!was) {
-        el.animate([{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+        el.animate([{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'cubic-bezier(0, 0, 0, 1)' });
         continue;
       }
       const now = el.getBoundingClientRect();
       const dx = was.left - now.left;
       const dy = was.top - now.top;
-      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 250, easing: 'cubic-bezier(0, 0, 0, 1)' });
     }
   }
   padsDrawn = true;
+  markPadsPlaying();
   $('#padsEmpty').hidden = state.pads.length > 0;
+  $('#padsCount').textContent = state.pads.length ? `${state.pads.length} ${plural(state.pads.length, 'звук', 'звука', 'звуков')}` : '';
   // Warm the first pads up in the background, so even their first press is instant.
   for (const pad of state.pads.slice(0, 12)) padSamples(pad).catch(() => {});
+}
+// The pads sounding now carry a ring in their colour. Called wherever padPlaying changes, and at once on a stop: the
+// stopped sources' `ended` comes later (or never, with the context suspended), the rings must not wait for it.
+function markPadsPlaying() {
+  const on = new Set(padPlaying.values());
+  for (const el of padsEl.children) el.classList.toggle('playing', on.has(String(el._pad.id)));
+}
+// An icon from the sprite, for rows built here (`<svg class="i"><use href="#i-…"/></svg>`)
+function icon(id) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'i');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', id);
+  svg.append(use);
+  return svg;
+}
+// 1 звук, 2 звука, 5 звуков; 11–14 звуков; 21 звук
+function plural(n, one, few, many) {
+  const d = n % 10;
+  const dd = n % 100;
+  return d === 1 && dd !== 11 ? one : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? few : many;
 }
 // A steady "move" cursor across the gaps between pads; a drop there simply does nothing.
 padsEl.addEventListener('dragover', (e) => {
@@ -1519,7 +1808,8 @@ function openPadMenu(pad, x, y) {
   document.body.append(menu);
   // offsetWidth, not getBoundingClientRect: the entrance animation is holding the menu at 94 % right now.
   const left = Math.max(12, Math.min(x, innerWidth - menu.offsetWidth - 12));
-  const top = Math.max(12, Math.min(y, innerHeight - menu.offsetHeight - 12));
+  const safe = AuraView.safeArea(); // below the island, above the dock
+  const top = Math.max(safe.top, Math.min(y, safe.bottom - menu.offsetHeight));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
   menu.style.transformOrigin = `${x - left}px ${y - top}px`; // grows out of the cursor even when clamped
@@ -1543,6 +1833,7 @@ function stopLocalPad() {
   }
   padSources.clear();
   padPlaying.clear();
+  markPadsPlaying();
   publishHubState();
 }
 
@@ -1613,11 +1904,13 @@ async function playPad(pad) {
   let source = null;
   const ended = () => {
     padPlaying.delete(source);
+    markPadsPlaying();
     publishHubState();
   };
   playLocal(mono, ended).then((s) => {
     source = s;
     padPlaying.set(s, String(pad.id));
+    markPadsPlaying();
     publishHubState();
   });
   if (!sys.installed) return flash('Звук слышите только вы. Чтобы он шёл в микрофон, встройте модуль в «Настройках».', 'warn'), null;
@@ -1670,55 +1963,42 @@ $('#padStop').addEventListener('click', stopPads);
  * live in the module, so every program hears them. Values are the module's own units.
  * `fxnatural` = move the pitch but keep the timbre: a different person, not a cartoon. */
 const FX_ZERO = { fxpitch: 0, fxnatural: 0, fxformant: 0, fxring: 0, fxringmix: 0, fxecho: 0, fxechofb: 0, fxechomix: 0, fxphone: 0, fxdrive: 0, fxtrem: 0, fxtremdepth: 0, fxlp: 0, fxspace: 0, fxchorus: 0, fxcrush: 0, fxmutate: 0 };
-// Line symbols in the manner of SF Symbols, drawn on a 24-unit grid; each voice shows one in white
-// on a rounded square of a system colour, the way iOS Settings marks its rows.
+// Each voice shows a line glyph (the sprite's fx-… symbols) in a well tinted by its group's hue. «Обычный голос» and
+// «Свой» keep their own two glyphs (static markup, drawn on the same 24-unit grid) in neutral grey.
 const SYMBOLS = {
   mic: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
-  person: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20a7 7 0 0 1 14 0"/>',
-  child: '<circle cx="12" cy="9.5" r="3"/><path d="M7 20a5 5 0 0 1 10 0"/>',
-  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
-  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
-  balloon: '<path d="M12 3a6 6 0 0 1 6 6c0 4-4 7-6 7s-6-3-6-7a6 6 0 0 1 6-6z"/><path d="M12 16v5"/>',
-  note: '<path d="M9 18V6l10-2v12"/><circle cx="6.8" cy="18" r="2.3"/><circle cx="16.8" cy="16" r="2.3"/>',
-  mountain: '<path d="M3 19l6-10 4 6 2-3 6 7z"/>',
-  flame: '<path d="M12 3c1 4 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2 .8-3.2 2-4.2 0 2 .8 3 1.8 3 .2-3-.8-5.3 1.2-9.3z"/>',
-  cpu: '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5"/>',
-  star: '<path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/>',
-  phone: '<path d="M6 3.5h3l1.8 4.8-2.3 1.5a11 11 0 0 0 5.7 5.7l1.5-2.3 4.8 1.8v3a2 2 0 0 1-2 2A15.5 15.5 0 0 1 4 5.5a2 2 0 0 1 2-2z"/>',
-  radio: '<rect x="8" y="7.5" width="8" height="13" rx="2"/><path d="M10.5 7.5V3.5M10.5 11.5h3"/>',
-  megaphone: '<path d="M4 10v4l3.5.6V9.4zM7.5 9.4L19 5.5v13L7.5 14.6M9.5 15.2l1 4h2.2"/>',
-  cave: '<path d="M3 20v-8.5a9 9 0 0 1 18 0V20"/><path d="M9 20v-5a3 3 0 0 1 6 0v5"/>',
-  columns: '<path d="M3 9l9-5 9 5zM5 9v9M9.7 9v9M14.3 9v9M19 9v9M3 20h18"/>',
-  waves: '<path d="M3 8c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 13c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 18c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>',
-  pulse: '<path d="M3 12h2.5l2-6 3 12 3-9 2 6 1.5-3H21"/>',
   sliders: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>',
 };
+// The four groups of the grid; the legend above it names them (index.html .fx-legend)
+const FX_GROUP_HUE = { pitch: 205, char: 285, space: 38, tech: 165 };
+// In groups, in this order: the tray menu «Эффект ▸» and core.txt's effects list follow it too. The dev recorder
+// clicks «Робот» as the 11th tile and «Пещера» as the 16th (scripts/record/scenes.js): keep them there.
 const VOICES = {
-  none: { name: 'Обычный голос', hint: 'Без эффекта', icon: 'mic', color: '#8e8e93', p: {} },
-  girl: { name: 'Девушка', hint: 'Выше и легче тембром', icon: 'person', color: '#ff375f', p: { fxpitch: 5, fxnatural: 1, fxformant: 2.8 }, fit: [215, 0.5] },
-  guy: { name: 'Парень', hint: 'Ниже и плотнее тембром', icon: 'person', color: '#0a84ff', p: { fxpitch: -4, fxnatural: 1, fxformant: -2.4 }, fit: [105, 0.55] },
-  kid: { name: 'Ребёнок', hint: 'Высокий и маленький', icon: 'child', color: '#ff9f0a', p: { fxpitch: 8, fxnatural: 1, fxformant: 4 }, fit: [300, 0.45] },
-  higher: { name: 'Выше', hint: 'Тот же человек, тоньше', icon: 'up', color: '#30b0c7', p: { fxpitch: 3, fxnatural: 1 } },
-  lower: { name: 'Ниже', hint: 'Тот же человек, глубже', icon: 'down', color: '#5e5ce6', p: { fxpitch: -3, fxnatural: 1 } },
-  helium: { name: 'Гелий', hint: 'Как после шарика', icon: 'balloon', color: '#ff453a', p: { fxpitch: 7 } },
-  chipmunk: { name: 'Бурундук', hint: 'Совсем тоненький', icon: 'note', color: '#a2845e', p: { fxpitch: 11 } },
-  giant: { name: 'Великан', hint: 'Низкий и большой', icon: 'mountain', color: '#34c759', p: { fxpitch: -6 }, fit: [75] },
-  demon: { name: 'Демон', hint: 'Низко, с хрипом и залом', icon: 'flame', color: '#d70015', p: { fxpitch: -8, fxdrive: 30, fxspace: 50 }, fit: [68] },
-  robot: { name: 'Робот', hint: 'Металлический, ровный', icon: 'cpu', color: '#64748b', p: { fxring: 55, fxringmix: 85 } },
-  alien: { name: 'Пришелец', hint: 'Звенящий, не отсюда', icon: 'star', color: '#30d158', p: { fxring: 190, fxringmix: 60, fxpitch: 3 } },
-  phone: { name: 'Телефон', hint: 'Узкая полоса, как в трубке', icon: 'phone', color: '#34c759', p: { fxphone: 1 } },
-  radio: { name: 'Рация', hint: 'Трубка с перегрузом', icon: 'radio', color: '#ff9500', p: { fxphone: 1, fxdrive: 55 } },
-  megaphone: { name: 'Мегафон', hint: 'Громкоговоритель на площади', icon: 'megaphone', color: '#ff6b00', p: { fxphone: 1, fxdrive: 80, fxecho: 90, fxechofb: 20, fxechomix: 25 } },
-  cave: { name: 'Пещера', hint: 'Долгое эхо', icon: 'cave', color: '#8e5bd9', p: { fxecho: 260, fxechofb: 50, fxechomix: 45, fxspace: 80 } },
-  hall: { name: 'Собор', hint: 'Большой гулкий зал', icon: 'columns', color: '#af52de', p: { fxspace: 100 } },
-  underwater: { name: 'Под водой', hint: 'Глухо и с бульканьем', icon: 'waves', color: '#32ade6', p: { fxlp: 600, fxtrem: 5, fxtremdepth: 50 } },
-  shaky: { name: 'Дрожащий', hint: 'Голос трясётся', icon: 'pulse', color: '#00c7be', p: { fxtrem: 8, fxtremdepth: 70 } },
-  chorus: { name: 'Хор', hint: 'Вас становится несколько', icon: 'waves', color: '#5ac8fa', p: { fxchorus: 55 } },
-  clone: { name: 'Клоны', hint: 'Толпа одинаковых голосов', icon: 'person', color: '#bf5af2', p: { fxchorus: 100, fxecho: 45, fxechofb: 10, fxechomix: 25 } },
-  atari: { name: 'Приставка', hint: 'Восемь бит, как в старой игре', icon: 'cpu', color: '#ff9f0a', p: { fxcrush: 70 } },
-  mutant: { name: 'Мутант', hint: 'Высота скачет сама', icon: 'pulse', color: '#30d158', p: { fxmutate: 100 } },
-  ghost: { name: 'Призрак', hint: 'Глухой, далёкий, с эхом', icon: 'cave', color: '#8e8e93', p: { fxpitch: -2, fxlp: 2200, fxecho: 180, fxechofb: 55, fxechomix: 50, fxspace: 90, fxchorus: 40 } },
-  custom: { name: 'Свой', hint: 'Соберите из ручек ниже', icon: 'sliders', color: '#ffcc00', p: null },
+  none: { name: 'Обычный голос', hint: 'Без эффекта', icon: 'mic', p: {} },
+  girl: { name: 'Девушка', hint: 'Выше и легче тембром', group: 'pitch', icon: 'fx-girl', p: { fxpitch: 5, fxnatural: 1, fxformant: 2.8 }, fit: [215, 0.5] },
+  guy: { name: 'Парень', hint: 'Ниже и плотнее тембром', group: 'pitch', icon: 'fx-boy', p: { fxpitch: -4, fxnatural: 1, fxformant: -2.4 }, fit: [105, 0.55] },
+  kid: { name: 'Ребёнок', hint: 'Высокий и маленький', group: 'pitch', icon: 'fx-kid', p: { fxpitch: 8, fxnatural: 1, fxformant: 4 }, fit: [300, 0.45] },
+  higher: { name: 'Выше', hint: 'Тот же человек, тоньше', group: 'pitch', icon: 'fx-up', p: { fxpitch: 3, fxnatural: 1 } },
+  lower: { name: 'Ниже', hint: 'Тот же человек, глубже', group: 'pitch', icon: 'fx-down', p: { fxpitch: -3, fxnatural: 1 } },
+  helium: { name: 'Гелий', hint: 'Как после шарика', group: 'pitch', icon: 'fx-helium', p: { fxpitch: 7 } },
+  chipmunk: { name: 'Бурундук', hint: 'Совсем тоненький', group: 'pitch', icon: 'fx-chip', p: { fxpitch: 11 } },
+  giant: { name: 'Великан', hint: 'Низкий и большой', group: 'pitch', icon: 'fx-giant', p: { fxpitch: -6 }, fit: [75] },
+  demon: { name: 'Демон', hint: 'Низко, с хрипом и залом', group: 'char', icon: 'fx-demon', p: { fxpitch: -8, fxdrive: 30, fxspace: 50 }, fit: [68] },
+  robot: { name: 'Робот', hint: 'Металлический, ровный', group: 'char', icon: 'fx-robot', p: { fxring: 55, fxringmix: 85 } },
+  alien: { name: 'Пришелец', hint: 'Звенящий, не отсюда', group: 'char', icon: 'fx-alien', p: { fxring: 190, fxringmix: 60, fxpitch: 3 } },
+  ghost: { name: 'Призрак', hint: 'Глухой, далёкий, с эхом', group: 'char', icon: 'fx-ghost', p: { fxpitch: -2, fxlp: 2200, fxecho: 180, fxechofb: 55, fxechomix: 50, fxspace: 90, fxchorus: 40 } },
+  mutant: { name: 'Мутант', hint: 'Высота скачет сама', group: 'char', icon: 'fx-dice', p: { fxmutate: 100 } },
+  hall: { name: 'Собор', hint: 'Большой гулкий зал', group: 'space', icon: 'fx-church', p: { fxspace: 100 } },
+  cave: { name: 'Пещера', hint: 'Долгое эхо', group: 'space', icon: 'fx-cave', p: { fxecho: 260, fxechofb: 50, fxechomix: 45, fxspace: 80 } },
+  underwater: { name: 'Под водой', hint: 'Глухо и с бульканьем', group: 'space', icon: 'fx-water', p: { fxlp: 600, fxtrem: 5, fxtremdepth: 50 } },
+  chorus: { name: 'Хор', hint: 'Вас становится несколько', group: 'space', icon: 'fx-choir', p: { fxchorus: 55 } },
+  clone: { name: 'Клоны', hint: 'Толпа одинаковых голосов', group: 'space', icon: 'fx-clones', p: { fxchorus: 100, fxecho: 45, fxechofb: 10, fxechomix: 25 } },
+  shaky: { name: 'Дрожащий', hint: 'Голос трясётся', group: 'space', icon: 'fx-shake', p: { fxtrem: 8, fxtremdepth: 70 } },
+  phone: { name: 'Телефон', hint: 'Узкая полоса, как в трубке', group: 'tech', icon: 'fx-phone', p: { fxphone: 1 } },
+  radio: { name: 'Рация', hint: 'Трубка с перегрузом', group: 'tech', icon: 'fx-radio', p: { fxphone: 1, fxdrive: 55 } },
+  megaphone: { name: 'Мегафон', hint: 'Громкоговоритель на площади', group: 'tech', icon: 'fx-megaphone', p: { fxphone: 1, fxdrive: 80, fxecho: 90, fxechofb: 20, fxechomix: 25 } },
+  atari: { name: 'Приставка', hint: 'Восемь бит, как в старой игре', group: 'tech', icon: 'fx-console', p: { fxcrush: 70 } },
+  custom: { name: 'Свой', hint: 'Соберите из ручек', icon: 'sliders', p: null },
 };
 // The knobs of the user's own voice, in plain words; customFx() turns them into module values.
 const CUSTOM_KNOBS = [
@@ -1782,11 +2062,13 @@ for (const [id, voice] of Object.entries(VOICES)) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'voice';
+  b.dataset.id = id;
   b.setAttribute('role', 'radio');
+  b.style.setProperty('--c', voice.group ? `hsl(${FX_GROUP_HUE[voice.group]} 75% 58%)` : '#8e8e93'); // the well and the checked tile
   const icon = document.createElement('span');
   icon.className = 'voice-icon';
-  icon.style.setProperty('--c', voice.color);
-  icon.innerHTML = `<svg viewBox="0 0 24 24">${SYMBOLS[voice.icon]}</svg>`; // static markup from the table above
+  // static markup: a glyph of the sprite, or one of the two of the table above
+  icon.innerHTML = SYMBOLS[voice.icon] ? `<svg class="i" viewBox="0 0 24 24">${SYMBOLS[voice.icon]}</svg>` : `<svg class="i"><use href="#${voice.icon}"/></svg>`;
   icon.setAttribute('aria-hidden', 'true');
   const text = document.createElement('span');
   text.className = 'voice-text';
@@ -1796,7 +2078,10 @@ for (const [id, voice] of Object.entries(VOICES)) {
   text.append(name, hint);
   const key = document.createElement('kbd');
   b.append(icon, text, key);
-  b.addEventListener('click', () => selectVoice(id));
+  b.addEventListener('click', () => {
+    selectVoice(id);
+    if (id === 'custom') AuraView.openSheet('custom', b); // its knobs; hotkeys and core.txt never open it
+  });
   // Right-click: give this voice a key of its own.
   b.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -1820,7 +2105,26 @@ for (const [id, voice] of Object.entries(VOICES)) {
 
 // The editor for "Свой": a few knobs in plain words.
 const knobsEl = $('#fxKnobs');
+const knobSyncs = []; // each knob back to state.fxCustom (a dev fixture replaces it after the knobs are built)
+const renderKnobs = () => knobSyncs.forEach((sync) => sync());
 for (const knob of CUSTOM_KNOBS) {
+  if (knob.toggle) {
+    const row = document.createElement('label');
+    row.className = 'switch';
+    row.innerHTML = `<span><b>${knob.name}</b><small>${knob.hint}</small></span><input type="checkbox" role="switch"><i></i>`;
+    const box = row.querySelector('input');
+    const sync = () => (box.checked = !!state.fxCustom[knob.id]);
+    sync();
+    knobSyncs.push(sync);
+    box.addEventListener('change', () => {
+      state.fxCustom[knob.id] = box.checked ? 1 : 0;
+      applyAll();
+      save();
+      liveStatus();
+    });
+    knobsEl.append(row);
+    continue;
+  }
   const label = document.createElement('label');
   label.className = 'slider';
   label.innerHTML = `<span><b>${knob.name}</b><em></em></span><input type="range" min="${knob.min ?? 0}" max="${knob.max ?? 100}" step="1"><small>${knob.hint}</small>`;
@@ -1828,11 +2132,15 @@ for (const knob of CUSTOM_KNOBS) {
   const value = label.querySelector('em');
   const showKnob = () => {
     const v = Number(input.value);
-    value.textContent = knob.toggle ? (v ? 'да' : 'нет') : knob.signed && v > 0 ? `+${v}` : String(v).replace('-', '−');
+    value.textContent = knob.signed && v > 0 ? `+${v}` : String(v).replace('-', '−');
     fill(input);
   };
-  input.value = state.fxCustom[knob.id] ?? 0;
-  showKnob();
+  const sync = () => {
+    input.value = state.fxCustom[knob.id] ?? 0;
+    showKnob();
+  };
+  sync();
+  knobSyncs.push(sync);
   input.addEventListener('input', () => {
     state.fxCustom[knob.id] = Number(input.value);
     showKnob();
@@ -1854,18 +2162,23 @@ function renderVoices() {
     tile.key.classList.toggle('failed', hotkeyFailed.has(accel));
     tile.b.title = `${VOICES[id].name}${accel ? ' · ' + accel + (hotkeyFailed.has(accel) ? ' (занята другой программой)' : '') : ''} — правый клик: назначить клавишу`;
   }
-  $('#fxCustom').hidden = state.fx !== 'custom';
-  const note = $('#fxNote');
-  // The effects run inside the microphone module, on the processed voice.
-  const problem = !sys.installed ? 'Нужен модуль в микрофоне: встройте его на вкладке «Настройки».' : !engine.running ? 'Включите сферу — эффекты накладываются на обработанный голос.' : '';
-  note.textContent = problem || 'Слышат все программы. Правый клик по голосу — назначить клавишу.';
-  note.classList.toggle('warn', !!problem);
-  // The current voice is always visible under the big title, whatever page is open.
-  const chip = $('#fxChip');
-  chip.hidden = state.fx === 'none';
-  chip.textContent = `${VOICES[state.fx].name}  ✕`;
+  // «Свой голос» belongs to «Свой»: a hotkey, core.txt or the chip's ✕ that picks another voice closes it
+  if (state.fx !== 'custom' && AuraView.isOpen('custom')) AuraView.closeSheets();
+  // The effects run inside the microphone module, on the processed voice: when they cannot, an amber line says why
+  const problem = !sys.installed ? 'Нужен модуль в микрофоне: встройте его в «Настройках».' : !engine.running ? 'Включите сферу — эффекты накладываются на обработанный голос.' : '';
+  $('#fxNote').hidden = !problem;
+  $('#fxNoteText').textContent = problem;
+  $('#fxNoteDo').textContent = !sys.installed ? 'Открыть настройки' : 'Включить';
+  $('#fxNoteDo').hidden = !problem;
+  // The current voice is always in sight: under the name on «Голос», over the orb in the nest elsewhere. The ✕ is CSS.
+  const off = state.fx === 'none';
+  $('#fxChip').hidden = $('#fxChipMini').hidden = off;
+  $('#fxChip').textContent = `Эффект: ${VOICES[state.fx].name}`;
+  $('#fxChipMini').textContent = VOICES[state.fx].name;
+  renderChain();
 }
-$('#fxChip').addEventListener('click', () => selectVoice('none'));
+for (const id of ['#fxChip', '#fxChipMini']) $(id).addEventListener('click', () => selectVoice('none'));
+$('#fxNoteDo').addEventListener('click', () => (sys.installed ? setPower(true) : showTab('setup')));
 
 /* ───────── Hotkeys ─────────
  * Global shortcuts live in the main process; this side decides what they are. */
@@ -1935,17 +2248,28 @@ function renderHotkeys() {
     const accel = state.hotkeys[id];
     const button = $(`#key-${id}`);
     const failed = hotkeyFailed.has(accel);
-    button.textContent = accel || 'Не задана';
+    // One key cap per part, named like the pads' badge («PgDn», «Num7»); the tooltip keeps the whole accelerator
+    if (accel) {
+      button.replaceChildren(...accel.split('+').map((p) => {
+        const k = document.createElement('kbd');
+        k.textContent = KEY_NAMES[p] || p.replace(/^num/, 'Num');
+        return k;
+      }));
+    } else button.textContent = 'Не задана';
     button.title = accel || '';
     button.classList.toggle('failed', failed);
-    $(`#note-${id}`).textContent = failed ? 'Занята другой программой — выберите другую' : '';
+    const note = $(`#note-${id}`);
+    note.classList.remove('hint');
+    note.textContent = failed ? 'Занята другой программой — выберите другую' : '';
   }
   $('#muteKey').textContent = state.hotkeys.mute ? ` · ${state.hotkeys.mute}` : '';
+  renderMuteTitle();
+  renderMute(); // the power key in the orb's and the puck's tooltips
 }
 for (const id of ['power', 'mute']) {
   $(`#key-${id}`).addEventListener('blur', stopCapture); // clicking elsewhere must not leave the keyboard captured
   $(`#key-${id}`).addEventListener('click', (e) => {
-    e.currentTarget.textContent = 'Нажмите сочетание… (Esc — отмена, Backspace — убрать)';
+    const button = e.currentTarget;
     captureHotkey((accel) => {
       if (accel !== null) {
         state.hotkeys[id] = accel;
@@ -1955,8 +2279,17 @@ for (const id of ['power', 'mute']) {
         renderHotkeys();
       }
     });
+    // After captureHotkey: ending an earlier capture redraws the keys. The field asks for the keys; the line under it
+    // says how to back out, in grey (red is for a key another program holds, and that waits until the capture ends)
+    button.textContent = 'Нажмите сочетание…';
+    button.classList.remove('failed');
+    const note = $(`#note-${id}`);
+    note.classList.add('hint');
+    note.textContent = 'Esc — отмена, Backspace — убрать';
   });
 }
+
+$('#keysSounds').addEventListener('click', () => showTab('sounds'));
 
 /* ───────── Microphone for the module ───────── */
 async function loadCaptureDevices() {
@@ -1966,7 +2299,7 @@ async function loadCaptureDevices() {
   select.replaceChildren(...captureDevices.map((d) => new Option(d.name, d.guid)));
   const current = captureDevices.find((d) => d.current);
   if (current) select.value = current.guid;
-  select.title = select.selectedOptions[0]?.textContent || '';
+  select.title = optionTip(select);
   renderSystem();
   renderMic();
   applyAll(); // the profile follows the microphone's name
@@ -1976,7 +2309,8 @@ $('#sysDevice').addEventListener('change', () => renderSystem());
 /* ───────── First steps ───────── */
 function renderGuide() {
   const guide = $('#guide');
-  guide.hidden = state.onboarded || TEST;
+  // The auto-setup result takes its place under the orb while it shows (this runs every 2 s with the poll)
+  guide.hidden = state.onboarded || TEST || !!verdictOn;
   if (guide.hidden) return;
   $('#guide1').classList.toggle('done', sys.installed);
   $('#guide2').classList.toggle('done', state.tuned);
@@ -1990,30 +2324,36 @@ $('#guideClose').addEventListener('click', (e) => {
     save();
     renderGuide();
   };
-  if (REDUCED_MOTION) return close();
+  if (calm()) return close();
   e.currentTarget.disabled = true;
   guide.style.overflow = 'hidden';
   guide
     .animate(
       [
-        { height: `${guide.offsetHeight}px`, opacity: 1, marginBottom: '0px' },
-        { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0, marginBottom: '-16px' },
+        { height: `${guide.offsetHeight}px`, opacity: 1, marginBottom: getComputedStyle(guide).marginBottom },
+        { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0, marginBottom: '0px' },
       ],
-      { duration: 260, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
+      { duration: 250, easing: 'cubic-bezier(0, 0, 0, 1)' }
     )
     .finished.then(close, close);
 });
-$('#guide1').addEventListener('click', () => showTab('setup'));
+$('#guideGo').addEventListener('click', () => showTab('setup'));
 
 /* ───────── Catalogue (UwUpad) ─────────
  * Browse and search the site's sounds without leaving the window: listen first (only you
  * hear the preview), then one click puts the sound on a pad. */
-const catalog = { feed: 'popular', query: '', items: [], total: 0, loading: false, started: false, previewing: null, request: 0 };
-const catalogPlays = new Map(); // item id → its play button
+const catalog = { feed: 'popular', query: '', items: [], total: 0, loading: false, error: false, started: false, previewing: null, request: 0 };
+const catalogPlays = new Map(); // item id → its play buttons (the first three have one in the drawer and one in the teaser)
 function markPreview() {
-  for (const [id, button] of catalogPlays) button.textContent = catalog.previewing === id ? '■' : '▶';
+  for (const [id, buttons] of catalogPlays) {
+    for (const b of buttons) {
+      b.classList.toggle('on', catalog.previewing === id);
+      b.querySelector('use').setAttribute('href', catalog.previewing === id ? '#i-stop' : '#i-play');
+    }
+  }
 }
 const catalogList = $('#catalogList');
+const ctRows = $('#ctRows');
 const compact = new Intl.NumberFormat('ru', { notation: 'compact', maximumFractionDigits: 1 });
 const formatCount = (n) => (Number.isFinite(n) && n >= 0 ? compact.format(n) : '0'); // 1340327 → «1,3 млн»
 const formatDuration = (s) => (!(s >= 1) ? '<1 с' : s < 60 ? `${Math.round(s)} с` : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`);
@@ -2023,7 +2363,12 @@ async function loadCatalog(reset) {
   if (catalog.loading && !reset) return; // "show more" waits its turn; a new search or feed supersedes
   const request = ++catalog.request;
   catalog.loading = true;
-  if (reset) catalog.items = [];
+  catalog.error = false;
+  if (reset) {
+    catalog.items = [];
+    $('#catalogTeaser').hidden = true; // until the answer: no rows from the last search under the new one
+    renderCatalog(); // the placeholder rows, not the last list
+  }
   catalogNote('Загружаю…');
   const res = await (fixture ? Promise.resolve(fixture.catalog(catalog)) : window.auraSystem.catalog({ feed: catalog.feed, query: catalog.query, offset: catalog.items.length })).catch((err) => {
     console.error('catalog failed:', err?.message);
@@ -2032,67 +2377,115 @@ async function loadCatalog(reset) {
   if (request !== catalog.request) return; // a newer request went out while this one was on its way
   catalog.loading = false;
   if (!res || res.error) {
-    renderCatalog();
-    return catalogNote('UwUpad не отвечает. Проверьте интернет и попробуйте ещё раз.');
+    catalog.error = true;
+    return renderCatalog();
   }
   catalog.items.push(...res.items);
   catalog.total = res.total;
   renderCatalog();
 }
 
+// One item: ▶/■ (only you hear it), its title, its numbers, «Добавить». In the drawer a `.catalog-row`; in the teaser on
+// the page a `.ct-row` with no numbers — never the drawer's classes, which main.js's shot summary counts.
+function catalogRow(item, mine, { teaser = false } = {}) {
+  const row = document.createElement('div');
+  row.className = teaser ? 'ct-row' : 'catalog-row';
+  const play = document.createElement('button');
+  play.type = 'button';
+  play.className = teaser ? 'ct-play' : 'catalog-play';
+  play.setAttribute('aria-label', `Прослушать «${item.title}»`);
+  play.append(icon('#i-play'));
+  play.addEventListener('click', () => previewSound(item));
+  (catalogPlays.get(item.id) ?? catalogPlays.set(item.id, new Set()).get(item.id)).add(play);
+  const title = document.createElement('span');
+  title.className = teaser ? 'ct-title' : 'catalog-title';
+  title.textContent = item.title.trim() || 'Без названия';
+  title.title = title.textContent;
+  title.dir = 'auto';
+  row.append(play, title);
+  if (!teaser) {
+    const meta = document.createElement('span');
+    meta.className = 'catalog-meta';
+    meta.textContent = [item.explicit ? '18+' : '', item.loud ? 'громкий' : '', formatDuration(item.duration), `♥ ${formatCount(item.likes)}`].filter(Boolean).join(' · ');
+    row.append(meta);
+  }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'pill small';
+  const have = mine.has(`uwu:${item.id}`);
+  add.textContent = have ? 'Добавлен' : 'Добавить';
+  add.disabled = have;
+  add.addEventListener('click', async () => {
+    add.disabled = true;
+    add.textContent = 'Скачиваю…';
+    const pad = await window.auraSystem.catalogAdd(item);
+    if (!pad) {
+      add.disabled = false;
+      add.textContent = 'Добавить';
+      return flash('Не удалось скачать этот звук.', true);
+    }
+    state.pads.push(pad);
+    padsChanged();
+  });
+  row.append(add);
+  return row;
+}
 function renderCatalog() {
   if (!catalog.started) return;
   const mine = new Set(state.pads.map((p) => p.source));
-  // The rebuild replaces the button that was just pressed; give the keyboard focus back to its successor.
-  const focusAt = catalogList.contains(document.activeElement) ? [...catalogList.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+  // The rebuild replaces the button that was just pressed; give the keyboard focus back to its successor (in the
+  // drawer and in the teaser, each with its own place).
+  const focusIn = (box) => (box.contains(document.activeElement) ? [...box.querySelectorAll('button')].indexOf(document.activeElement) : -1);
+  const listAt = focusIn(catalogList);
+  const teaserAt = focusIn(ctRows);
   catalogPlays.clear();
-  catalogList.replaceChildren(
-    ...catalog.items.map((item) => {
-      const row = document.createElement('div');
-      row.className = 'catalog-row';
-      const play = document.createElement('button');
-      play.type = 'button';
-      play.className = 'catalog-play';
-      play.setAttribute('aria-label', `Прослушать «${item.title}»`);
-      play.textContent = catalog.previewing === item.id ? '■' : '▶';
-      play.addEventListener('click', () => previewSound(item));
-      catalogPlays.set(item.id, play);
-      const title = document.createElement('span');
-      title.className = 'catalog-title';
-      title.textContent = item.title.trim() || 'Без названия';
-      title.title = title.textContent;
-      title.dir = 'auto';
-      const meta = document.createElement('span');
-      meta.className = 'catalog-meta';
-      meta.textContent = [item.explicit ? '18+' : '', item.loud ? 'громкий' : '', formatDuration(item.duration), `♥ ${formatCount(item.likes)}`].filter(Boolean).join(' · ');
-      const add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'pill small';
-      const have = mine.has(`uwu:${item.id}`);
-      add.textContent = have ? 'Добавлен' : 'Добавить';
-      add.disabled = have;
-      add.addEventListener('click', async () => {
-        add.disabled = true;
-        add.textContent = 'Скачиваю…';
-        const pad = await window.auraSystem.catalogAdd(item);
-        if (!pad) {
-          add.disabled = false;
-          add.textContent = 'Добавить';
-          return flash('Не удалось скачать этот звук.', true);
-        }
-        state.pads.push(pad);
-        padsChanged();
-      });
-      row.append(play, title, meta, add);
-      return row;
-    })
-  );
-  if (focusAt >= 0) catalogList.querySelectorAll('button')[focusAt]?.focus({ preventScroll: true });
+  catalogList.replaceChildren(...(catalog.items.length ? catalog.items.map((item) => catalogRow(item, mine)) : catalogState()));
+  ctRows.replaceChildren(...catalog.items.slice(0, 3).map((item) => catalogRow(item, mine, { teaser: true })));
+  markPreview();
+  $('#catalogTeaser').hidden = !catalog.items.length; // loading, nothing found or no answer: the drawer's note says which
+  if (listAt >= 0) catalogList.querySelectorAll('button')[listAt]?.focus({ preventScroll: true });
+  if (teaserAt >= 0) ctRows.querySelectorAll('button')[teaserAt]?.focus({ preventScroll: true });
   $('#catalogMore').hidden = !catalog.items.length || catalog.items.length >= catalog.total;
-  catalogNote(catalog.items.length || catalog.loading ? '' : 'Ничего не нашлось.');
+  // With rows on screen the footer says it (a failed «Показать ещё»); an empty list says it in the middle
+  catalogNote(catalog.loading ? 'Загружаю…' : catalog.error && catalog.items.length ? 'UwUpad не отвечает — проверьте интернет и попробуйте ещё раз' : '');
   for (const b of $('#catalogFeeds').children) {
     b.setAttribute('aria-checked', String(!catalog.query && b.dataset.feed === catalog.feed));
   }
+  rovingTabs($('#catalogFeeds'));
+}
+
+// What an empty list shows: quiet placeholder rows while loading; otherwise a centred line, and «Повторить» after a failure
+function catalogState() {
+  if (catalog.loading) {
+    return Array.from({ length: 4 }, () => {
+      const skel = document.createElement('div');
+      skel.className = 'catalog-skel';
+      skel.setAttribute('aria-hidden', 'true');
+      skel.append(document.createElement('i'), document.createElement('b'), document.createElement('small'));
+      return skel;
+    });
+  }
+  const box = document.createElement('div');
+  box.className = catalog.error ? 'catalog-state warn' : 'catalog-state';
+  box.setAttribute('role', 'status');
+  const title = document.createElement('b');
+  const line = document.createElement('span');
+  // Without a search the feed itself is empty: no word to change, so the line points to the other feeds
+  title.textContent = catalog.error ? 'UwUpad не отвечает' : catalog.query ? 'Ничего не нашлось' : 'Здесь пока пусто';
+  line.textContent = catalog.error ? 'Проверьте интернет и попробуйте ещё раз' : catalog.query ? 'Попробуйте другое слово' : 'Загляните в другую подборку';
+  box.append(icon(catalog.error ? '#i-warn' : '#i-search'), title, line);
+  if (catalog.error) {
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'pill small';
+    again.textContent = 'Повторить';
+    again.addEventListener('click', () => {
+      $('#catalogSearch').focus({ preventScroll: true }); // the button goes with the list it sits in
+      loadCatalog(true);
+    });
+    box.append(again);
+  }
+  return [box];
 }
 
 async function previewSound(item) {
@@ -2129,9 +2522,30 @@ $('#catalogSearch').addEventListener('input', (e) => {
     loadCatalog(true);
   }, 450); // wait until typing pauses: one request per search, not one per letter
 });
+$('#catalogSearch').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    clearTimeout(searchTimer); // no need to wait for the pause: search now
+    catalog.query = e.target.value.trim();
+    loadCatalog(true);
+  } else if (e.key === 'Escape' && e.target.value) {
+    // The first Esc clears the search and brings the feed back; the next one closes the drawer
+    clearTimeout(searchTimer);
+    e.target.value = '';
+    catalog.query = '';
+    e.preventDefault();
+    loadCatalog(true);
+  }
+});
+for (const b of [$('#catalogOpen'), $('#catalogAll')]) {
+  b.addEventListener('click', () => {
+    AuraView.openSheet('catalog', b);
+    if (catalog.error && !catalog.loading) loadCatalog(true); // the first load failed: try again now that it is wanted
+  });
+}
 for (const b of $('#catalogFeeds').children) {
   b.addEventListener('click', () => {
     for (const other of $('#catalogFeeds').children) other.setAttribute('aria-checked', String(other === b)); // answer now, not when the network does
+    rovingTabs($('#catalogFeeds'));
     catalog.feed = b.dataset.feed;
     catalog.query = '';
     $('#catalogSearch').value = '';
@@ -2145,9 +2559,24 @@ $('#catalogSite').addEventListener('click', () => window.auraSystem.openCatalogS
 const tabButtons = [...$('#tabs').children];
 function showTab(name) {
   if (!tabButtons.some((b) => b.dataset.tab === name && !b.hidden)) name = 'voice';
+  const prev = document.documentElement.dataset.route;
+  // Focus in a sheet goes with it (the sheet closes, its opener may be on the page that leaves): the new tab takes it
+  const fromSheet = !!document.activeElement?.closest('.sheet');
   for (const b of tabButtons) b.setAttribute('aria-selected', String(b.dataset.tab === name));
-  $('#pageTitle').textContent = tabButtons.find((b) => b.dataset.tab === name).textContent.trim(); // the page's large title
+  const title = $('#pageTitle');
+  title.textContent = tabButtons.find((b) => b.dataset.tab === name).textContent.trim(); // the page's large title
+  // …and it enters with its page: the same 83 ms wait and 250 ms rise as sfPageIn (sfera.css)
+  if (name !== 'voice' && name !== prev && !calm() && windowVisible) {
+    for (const a of title.getAnimations()) a.cancel();
+    title.animate([{ opacity: 0, translate: '0 12px' }, { opacity: 1, translate: '0 0' }], { duration: 250, delay: 83, easing: 'cubic-bezier(0, 0, 0, 1)', fill: 'backwards' });
+  }
   for (const page of document.querySelectorAll('.page')) page.hidden = page.dataset.page !== name;
+  AuraView.closeSheets();
+  AuraView.route(name); // the orb flies between the stage and the nest
+  if (fromSheet) tabButtons.find((b) => b.dataset.tab === name).focus({ preventScroll: true });
+  // The module's warning reads differently on «Настройки» (liveStatus)
+  if (sys.installed && moduleAttention && !recording && !tuning && performance.now() > statusHold) liveStatus();
+  if (name === 'party') AuraView.attention({ party: false });
   try {
     localStorage.setItem('aura.tab', name);
     queueMirror();
@@ -2157,12 +2586,76 @@ function showTab(name) {
   if (name === 'voice') queueEq();
   if (name === 'ai') renderAi();
   if (name === 'party') renderParty();
+  watchRecent(name === 'files');
   if (name === 'sounds' && !catalog.started) {
     catalog.started = true; // nothing is fetched until the user actually opens the page
     loadCatalog(true);
   }
 }
 for (const b of tabButtons) b.addEventListener('click', () => showTab(b.dataset.tab));
+// «Тонкая настройка»: a panel over «Голос» that ends above the dock
+$('#fineOpen').addEventListener('click', () => {
+  AuraView.openSheet('fine');
+  renderChain(); // isOpen is already true: drawn before it slides in
+  renderSliders();
+  queueEq();
+});
+
+/* ───────── «Тонкая настройка»: the chain «Шум → Эквалайзер → Выравнивание → Эффект → Выход» ─────────
+ * What each stage really does now; app.js builds it, the view writes it (AuraView.chain). Nothing is built while the
+ * sheet is closed. The frame loop refreshes it every 250 ms for the live «Выход» and the module's engine flag. */
+const signedNum = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0');
+const TONE_BANDS = ['f100', 'f200', 'f3200', 'f6000', 'f11000']; // the bands «Бас» and «Верх» write
+function renderChain() {
+  if (!AuraView.isOpen('fine')) return;
+  const ns = state.g.ns || 0;
+  // Without the module the browser's own suppressor runs; with it, «Жёсткий» only while DeepFilterNet really works
+  const engineName = engineSelect.options[state.nsEngine === 1 && moduleLevels?.engine === 1 ? 1 : 0].textContent.split(' — ')[0];
+  const eqOn = Object.values(state.eq).some((v) => v);
+  const fxOn = state.fx !== 'none';
+  const lufs = lastMeters && lastMeters.lufs >= -60 ? num(lastMeters.lufs) : '—';
+  AuraView.chain({
+    off: !engine.running,
+    links: [
+      { stage: 'noise', on: ns > 0, value: String(ns), caption: !ns ? 'шумодав выключен' : !sys.installed ? 'простой шумодав' : `шумодав · ${engineName.toLowerCase()}` },
+      { stage: 'eq', on: eqOn, value: (PRESETS[state.preset] || PRESETS.studio).name, caption: eqOn ? `бас ${signedNum(toneBank.bass)} · верх ${signedNum(toneBank.treble)}` : 'ровно' },
+      { stage: 'comp', on: !!state.auto, value: state.auto ? 'вкл' : 'выкл', caption: 'автоуровень' },
+      { stage: 'fx', on: fxOn, value: fxOn ? VOICES[state.fx].name : 'нет', caption: !fxOn ? 'голос как есть' : sys.installed ? 'слышат все программы' : 'нужен модуль' },
+      { stage: 'out', on: !!state.loud, value: lufs, caption: state.loud ? `цель ${num(state.loud)} LUFS` : 'цель не задана', title: 'Средняя громкость за последние секунды и цель на выходе, LUFS' },
+    ],
+  });
+}
+// A short glow on what a link leads to
+const flashHot = (el) => {
+  el.classList.add('hot');
+  setTimeout(() => el.classList.remove('hot'), 333);
+};
+$('#chain').addEventListener('click', (e) => {
+  const link = e.target.closest('.chain-link');
+  if (!link) return;
+  const stage = link.dataset.stage;
+  if (stage === 'noise') {
+    const { input } = sliderInputs.ns; // the room bank shows on every tab
+    input.focus();
+    flashHot(input.closest('.band'));
+  } else if (stage === 'eq') {
+    // A band the two knobs do not write is set: only «Частоты» shows it
+    const fine = FREQS.some((p) => !TONE_BANDS.includes(p.id) && state.eq[p.id]);
+    showEqTab(fine ? 'freq' : 'simple');
+    save();
+    sliderInputs[fine ? FREQS[0].id : 'bass'].input.focus();
+  } else if (stage === 'comp') {
+    $('#auto').focus();
+    flashHot($('#auto').closest('.sw-card'));
+  } else if (stage === 'fx') {
+    showTab('effects');
+    voiceTiles[state.fx]?.b.focus({ preventScroll: true }); // focus stays with what the link leads to, as «Выход» does
+  } else if (stage === 'out') {
+    showTab('setup');
+    loudSelect.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
+    loudSelect.focus({ preventScroll: true });
+  }
+});
 // core.txt просит открыть страницу (show с page). Своё место здесь есть только у горячих клавиш — внизу «Настроек».
 function openPage(page) {
   // «party» — вкладка «Пати» (другое приложение dev.txt отправляет сюда за кабелем); раздел выключен — включаем
@@ -2170,12 +2663,13 @@ function openPage(page) {
   if (page !== 'keys') return;
   showTab('setup');
   const title = $('#keysTitle');
-  const calm = REDUCED_MOTION || document.documentElement.hasAttribute('data-reduced-motion');
-  requestAnimationFrame(() => title.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' }));
-  // Список микрофонов выше мог дорисоваться и сдвинуть раздел, а плавная прокрутка — не дойти: тогда сразу на место
+  requestAnimationFrame(() => title.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }));
+  // Список микрофонов выше мог дорисоваться и сдвинуть раздел, а плавная прокрутка — не дойти: тогда сразу на место.
+  // Видимая полоса — между островом наверху и доком внизу.
   setTimeout(() => {
     const page = title.parentElement.getBoundingClientRect();
-    const top = Math.max(page.top, 0), bottom = Math.min(page.bottom, innerHeight);
+    const safe = AuraView.safeArea();
+    const top = Math.max(page.top, safe.top), bottom = Math.min(page.bottom, safe.bottom);
     const keys = (title.nextElementSibling || title).getBoundingClientRect();
     if (title.getBoundingClientRect().top < top || keys.bottom > bottom) title.scrollIntoView({ block: 'start' });
   }, 900);
@@ -2185,7 +2679,8 @@ for (const group of [$('#tabs'), presetsEl]) {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
     e.preventDefault();
-    const items = [...group.children];
+    // Never onto the hidden «Пати» tab, and never onto the locked «Под вас» moon (it would start a measurement)
+    const items = [...group.children].filter((c) => !c.hidden && !c.classList.contains('locked'));
     const next = items[(items.indexOf(document.activeElement) + step + items.length) % items.length];
     next.focus();
     next.click();
@@ -2197,14 +2692,19 @@ const engineSelect = $('#nsEngine');
 function renderEngine() {
   const deep = moduleLevels?.deep; // 1 = available, -1 = switched off after a crash, 0/undefined = not there
   engineSelect.disabled = !sys.installed || !deep;
-  engineSelect.options[1].textContent = deep === -1 ? 'Жёсткий — отключён после сбоя, выберите, чтобы попробовать снова' : 'Жёсткий — DeepFilterNet, 30 мс: давит шум сильнее, но меняет голос';
+  // Short in the closed select (the « — » split names it in the chain and in core.txt); the detail is the option's title
+  const hard = engineSelect.options[1];
+  hard.textContent = deep === -1 ? 'Жёсткий — отключён после сбоя' : 'Жёсткий — давит сильнее, но меняет голос';
+  hard.title = deep === -1 ? 'выберите, чтобы попробовать снова' : 'DeepFilterNet, задержка 30 мс';
   engineSelect.value = String(state.nsEngine);
+  engineSelect.title = optionTip(engineSelect);
 }
 engineSelect.addEventListener('change', async () => {
   state.nsEngine = Number(engineSelect.value);
   if (state.nsEngine === 1) await window.auraSystem.resetDeep(); // an explicit choice clears an old crash mark
   save();
   pushSystem();
+  renderChain();
   setTimeout(liveStatus, 1500); // the module needs a moment to load the model
 });
 
@@ -2212,8 +2712,10 @@ engineSelect.addEventListener('change', async () => {
 const micSelect = $('#micProfile');
 function renderMic() {
   const found = MIC_PROFILES.find((p) => p.match && p.match.test(micName()));
+  const auto = new Option(found ? `Авто — ${found.name}` : 'Авто — без коррекции', 'auto');
+  if (!found) auto.title = 'микрофон не узнан';
   micSelect.replaceChildren(
-    new Option(found ? `Авто — ${found.name}` : 'Авто — микрофон не узнан, без коррекции', 'auto'),
+    auto,
     new Option(state.micMeasured ? 'По замеру вашего голоса' : 'По замеру вашего голоса — нажмите «Автонастройка»', 'measured'),
     new Option('Без коррекции', 'none'),
     ...MIC_PROFILES.map((p) => new Option(p.name, p.id))
@@ -2221,6 +2723,7 @@ function renderMic() {
   micSelect.options[1].disabled = !state.micMeasured;
   micSelect.value = state.mic;
   if (micSelect.selectedIndex < 0) micSelect.value = state.mic = 'auto';
+  micSelect.title = optionTip(micSelect);
   const p = micProfile();
   $('#micNote').textContent = p
     ? `Коррекция микрофона: срез ниже ${p.hp} Гц${p.bands.map(([f, g]) => `, ${hzText(f)} ${dbText(g)}`).join('')}. ${state.mic === 'measured' ? 'Построена по вашему голосу.' : 'Это стартовый профиль по известным особенностям микрофона; точный строит «Автонастройка» по вашему голосу.'}`
@@ -2301,11 +2804,12 @@ function measuredEq(speech, noise) {
  * heard — and builds the microphone's corrective EQ from the spectrum of the voice. */
 const tuneBtn = $('#tune');
 let tuning = false;
-async function listen(seconds, label, tick) {
+// [head, tail]: the island shows «head · tail» and the seconds left in its bubble
+async function listen(seconds, [head, tail], tick) {
   const levels = [];
   const end = performance.now() + seconds * 1000;
-  while (performance.now() < end && engine.running) { // switched off meanwhile: nothing left to hear
-    setStatus(`${label} · ${Math.ceil((end - performance.now()) / 1000)}`);
+  while (performance.now() < end && engine.running && !tuneAbort) { // switched off or cancelled meanwhile: nothing left to hear
+    setStatus(`${head} · ${tail}`, false, { tone: 'tune', big: true, count: Math.ceil((end - performance.now()) / 1000) });
     const m = engine.meters();
     if (m && m.in > -100) levels.push(m.in - state.inGain); // the raw microphone, before our own gain
     if (m && tick) tick(m.in - state.inGain);
@@ -2315,19 +2819,40 @@ async function listen(seconds, label, tick) {
 }
 const percentile = (sorted, p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : -100);
 
+// While it listens the button reads «Отменить» (D3); while it builds there is nothing left to cancel
+function renderTune() {
+  tuneBtn.querySelector('.pill-lab').textContent = tuning ? 'Отменить' : 'Автонастройка';
+  tuneBtn.classList.toggle('live', tuning || building);
+}
 tuneBtn.addEventListener('click', async () => {
-  if (tuning || recording || !engine.running || engine.sampleMode) return;
+  if (building) return;
+  if (tuning) {
+    tuneAbort = true;
+    return;
+  }
+  if (recording || !engine.running) return;
+  // A take loops: stop it the way «Примерка» does, then listen
+  if (engine.sampleMode) {
+    engine.stopSample();
+    sampleRaw = sampleRendered = null;
+    syncBypass();
+    pushSystem();
+    renderSample();
+  }
+  hideVerdict();
+  tuneAbort = false;
+  tuneStartedAt = performance.now();
   tuning = true;
-  tuneBtn.classList.add('live');
+  renderTune();
   await syncMic(true); // shown from the tray a moment ago: the microphone may still be on its way back
   if (!engine.running || engine.parked) { // still parked: the microphone would not open (micApply said why)
     tuning = false;
-    return tuneBtn.classList.remove('live');
+    return renderTune();
   }
   // Switched off, restarted or moved to another microphone while it listens (the orb, the power hotkey, Settings): what
-  // it heard is not one microphone's, or there is nothing left to record.
+  // it heard is not one microphone's, or there is nothing left to record. «Отменить» ends it the same way.
   const stream = engine.stream;
-  const gone = () => !engine.running || engine.stream !== stream;
+  const gone = () => tuneAbort || !engine.running || engine.stream !== stream;
   let quiet = null, talk = null, noise, levels, speech, room, eq, take = null;
   let heard = false;
   holdingOriginal = true; // measure the untouched microphone
@@ -2337,8 +2862,9 @@ tuneBtn.addEventListener('click', async () => {
   try {
     await new Promise((r) => setTimeout(r, 400));
     if (gone()) return;
+    if (DATA) console.log('[dev] tune started');
     quiet = spectrumMeter(16384); // fine enough to tell mains hum from rumble
-    noise = percentile(await listen(3, 'Помолчите три секунды — слушаю комнату', () => quiet.grab()), 0.5);
+    noise = percentile(await listen(3, ['Помолчите три секунды', 'слушаю комнату'], () => quiet.grab()), 0.5);
     if (gone()) return;
     talk = spectrumMeter();
     // The speech is also kept as a recording: it becomes the before/after at the end.
@@ -2347,7 +2873,7 @@ tuneBtn.addEventListener('click', async () => {
     rec.ondataavailable = (e) => chunks.push(e.data);
     const recorded = new Promise((r) => (rec.onstop = r));
     rec.start();
-    levels = await listen(8, 'Говорите как обычно — расскажите, что делали сегодня', (db) => db > noise + 12 && talk.grab()); // only while the voice is there
+    levels = await listen(8, ['Говорите как обычно', 'расскажите, что делали сегодня'], (db) => db > noise + 12 && talk.grab()); // only while the voice is there
     if (rec.state !== 'inactive') rec.stop(); // a microphone let go meanwhile has stopped it already
     await recorded;
     if (gone()) return;
@@ -2363,81 +2889,113 @@ tuneBtn.addEventListener('click', async () => {
   } finally {
     holdingOriginal = false;
     tuning = false;
-    tuneBtn.classList.remove('live');
+    building = heard;
+    renderTune();
     if (!heard) {
       for (const meter of [quiet, talk]) {
         try { meter?.done(); } catch {} // still on the graph it was put on, if that graph is still there
       }
       pushSystem(); // the module processes the voice again
       syncMic(); // in the tray, the microphone may go now
-      if (engine.running) flash('Автонастройка прервалась. Попробуйте ещё раз.', true);
+      if (engine.running && !tuneAbort) flash('Автонастройка прервалась. Попробуйте ещё раз.', true);
       else liveStatus();
     }
   }
   if (!heard) return;
+  try {
+    await buildSound();
+  } finally {
+    building = false;
+    renderTune();
+  }
 
-  if (speech < noise + 6) {
-    pushSystem();
-    flash('Не расслышал голос. Попробуйте ещё раз, ближе к микрофону.', true);
-    return;
-  }
-  setStatus('Собираю звук под ваш голос…');
-  // 1. Level, room and noise.
-  const gain = clamp(Math.round(-26 - speech), -12, 18);
-  const snr = speech - noise;
-  // The neural denoiser does the cleaning; the pause threshold only has to sit a little above the
-  // room. Set high, it eats the quiet starts and ends of words — that is heard as a torn voice.
-  state.g.clean = clamp(Math.round((noise + gain + 8 + 65) / 0.4), 5, 70);
-  // Measured on clean speech: the ordinary engine at 60 changes the voice by well under a dB,
-  // the hard one by 2-5 dB (it eats quiet consonants and word endings). So the ordinary one, at
-  // the strength that removes steady noise without touching the voice; a little less in a quiet room.
-  state.g.ns = snr > 45 ? 50 : 60;
-  state.nsEngine = 0;
-  renderEngine();
-  state.g.pop = 50;
-  state.auto = true;
-  $('#auto').checked = true;
-  const hum = humLevel(room);
-  state.dehum = hum.db > 10;
-  if (state.dehum) state.humHz = hum.hz;
-  $('#dehum').checked = state.dehum;
-  renderHumHz();
-  // 2. The microphone itself: flattened towards an average voice through a flat microphone.
-  let bright = 0;
-  if (eq) {
-    bright = brightness(eq.levels);
-    state.voiceLevels = eq.levels;
-    delete eq.levels;
-    state.micMeasured = eq;
-    state.mic = 'measured';
+  async function buildSound() {
+    if (speech < noise + 6) {
+      pushSystem();
+      building = false;
+      flash('Не расслышал голос. Попробуйте ещё раз, ближе к микрофону.', true);
+      return;
+    }
+    setStatus('Собираю звук под ваш голос…', false, { tone: 'tune', big: true });
+    // 1. Level, room and noise.
+    const gain = clamp(Math.round(-26 - speech), -12, 18);
+    const snr = speech - noise;
+    // The neural denoiser does the cleaning; the pause threshold only has to sit a little above the
+    // room. Set high, it eats the quiet starts and ends of words — that is heard as a torn voice.
+    state.g.clean = clamp(Math.round((noise + gain + 8 + 65) / 0.4), 5, 70);
+    // Measured on clean speech: the ordinary engine at 60 changes the voice by well under a dB,
+    // the hard one by 2-5 dB (it eats quiet consonants and word endings). So the ordinary one, at
+    // the strength that removes steady noise without touching the voice; a little less in a quiet room.
+    state.g.ns = snr > 45 ? 50 : 60;
+    state.nsEngine = 0;
+    renderEngine();
+    state.g.pop = 50;
+    state.auto = true;
+    $('#auto').checked = true;
+    const hum = humLevel(room);
+    state.dehum = hum.db > 10;
+    if (state.dehum) state.humHz = hum.hz;
+    $('#dehum').checked = state.dehum;
+    renderHumHz();
+    // 2. The microphone itself: flattened towards an average voice through a flat microphone.
+    let bright = 0;
+    if (eq) {
+      bright = brightness(eq.levels);
+      state.voiceLevels = eq.levels;
+      delete eq.levels;
+      state.micMeasured = eq;
+      state.mic = 'measured';
+      renderMic();
+    }
+    // 3. The voice: its pitch, how much its level wanders, how bright it is — and a sound built on that.
+    const f0 = take ? voicePitch(take) : 0;
+    if (f0) state.voiceF0 = Math.round(f0);
+    if (take) window.auraSystem.saveTake(take.slice().buffer); // the effects page tries voices on it
+    const active = levels.filter((l) => l > noise + 12);
+    const spread = active.length > 10 ? percentile(active, 0.9) - percentile(active, 0.3) : 8;
+    state.autoPreset = designVoice({ f0, snr, spread, bright });
+    if (state.micMeasured) state.micMeasured.hp = state.autoPreset.hp;
     renderMic();
-  }
-  // 3. The voice: its pitch, how much its level wanders, how bright it is — and a sound built on that.
-  const f0 = take ? voicePitch(take) : 0;
-  if (f0) state.voiceF0 = Math.round(f0);
-  if (take) window.auraSystem.saveTake(take.slice().buffer); // the effects page tries voices on it
-  const active = levels.filter((l) => l > noise + 12);
-  const spread = active.length > 10 ? percentile(active, 0.9) - percentile(active, 0.3) : 8;
-  state.autoPreset = designVoice({ f0, snr, spread, bright });
-  if (state.micMeasured) state.micMeasured.hp = state.autoPreset.hp;
-  renderMic();
-  state.loud = -16; // a podcast's loudness: consistent, and clearly fuller than a bare microphone
-  loudSelect.value = '-16';
-  const gainInput = $('#inGain');
-  gainInput.value = gain;
-  gainInput.dispatchEvent(new Event('input')); // updates the label, applies and saves
-  state.tuned = true;
-  selectPreset('auto'); // applies, saves, tells the tray
-  renderGuide();
-  // 4. Before and after, on the user's own words.
-  const told = `${state.autoPreset.about}${state.dehum ? ', гул сети убран' : ''}`;
-  if (take && sys.installed && (await window.auraSystem.renderAvailable())) {
-    startSample(take);
-    flash(`Готово. Играет ваша запись с новым звуком — удерживайте «Оригинал», чтобы услышать, как было (громкость уравнена, сравнивается сам звук). ${told}`, false, 15000);
-  } else {
-    flash(`Готово: ${told}`, false, 9000);
+    state.loud = -16; // a podcast's loudness: consistent, and clearly fuller than a bare microphone
+    loudSelect.value = '-16';
+    const gainInput = $('#inGain');
+    gainInput.value = gain;
+    gainInput.dispatchEvent(new Event('input')); // updates the label, applies and saves
+    state.tuned = true;
+    selectPreset('auto'); // applies, saves, tells the tray
+    renderGuide();
+    // 4. Before and after, on the user's own words.
+    const told = `${state.autoPreset.about}${state.dehum ? ', гул сети убран' : ''}`;
+    building = false;
+    if (take && sys.installed && (await window.auraSystem.renderAvailable())) {
+      startSample(take);
+      showVerdict({ text: told, playing: true });
+      flash('Готово · играет ваша запись с новым звуком', false, 8000);
+    } else {
+      showVerdict({ text: told, playing: false });
+      flash(`Готово: ${told}`, false, 9000);
+    }
   }
 });
+
+/* ───────── The auto-setup result card ─────────
+ * Under the orb; it goes with the take it describes, any change of sound, «off», a new measurement or a recording,
+ * and (when no take plays) after 30 seconds. A tab change keeps it. */
+function showVerdict(v) {
+  clearTimeout(verdictTimer);
+  verdictOn = { playing: !!v.playing };
+  AuraView.verdict(v);
+  if (!v.playing) verdictTimer = setTimeout(hideVerdict, 30000);
+  renderGuide();
+}
+function hideVerdict() {
+  clearTimeout(verdictTimer);
+  if (!verdictOn) return;
+  verdictOn = null;
+  AuraView.verdict(null);
+  renderGuide();
+}
+$('#verdictClose').addEventListener('click', hideVerdict);
 
 // How far mains hum (50 or 60 Hz and its first harmonics) stands above what surrounds it, dB, and at
 // which of the two mains frequencies it is.
@@ -2693,6 +3251,7 @@ $('#matchRef').addEventListener('click', async () => {
   }
   state.eq = eq;
   state.custom = { v: { ...state.v }, eq: { ...eq } };
+  if (state.preset !== 'custom') hideVerdict();
   state.preset = 'custom';
   renderPreset();
   reportToTray();
@@ -2715,7 +3274,7 @@ async function sendMono(token, mono) {
 let fileBusy = false;
 async function processFile(file) {
   if (fileBusy || !file) return;
-  if (!(await window.auraSystem.renderAvailable())) return (filesNote.textContent = 'Обработчик файлов не найден — переустановите Aura.');
+  if (!(await window.auraSystem.renderAvailable())) return (filesNote.textContent = 'Обработчик файлов не найден — переустановите aura.txt.');
   fileBusy = true;
   filesNote.className = 'footnote';
   try {
@@ -2727,6 +3286,7 @@ async function processFile(file) {
     const res = (await sendMono(token, mono)) ? await window.auraSystem.renderFinish(token, systemLines(true, false)) : { ok: false };
     filesNote.textContent = res.ok ? `Готово: «${res.name}», ${Math.round(res.seconds)} с.` : 'Не получилось обработать этот файл.';
     if (!res.ok) filesNote.className = 'footnote warn';
+    else addRecent(res, 'file');
   } catch {
     filesNote.textContent = 'Не получилось прочитать этот файл. Подойдут mp3, wav, m4a, ogg, flac, mp4, webm.';
     filesNote.className = 'footnote warn';
@@ -2742,10 +3302,79 @@ drop.addEventListener('drop', (e) => processFile(e.dataTransfer?.files?.[0]));
 addEventListener('dragover', (e) => e.preventDefault()); // a file dropped beside the zone must not navigate the window away
 addEventListener('drop', (e) => e.preventDefault());
 
+// «Готовые файлы»: what this run has made — processed files, takes, AI voices. In memory only, the last 20.
+let recentFiles = [];
+function addRecent(res, kind) {
+  recentFiles.unshift({ name: res.name, seconds: res.seconds, kind, at: Date.now() });
+  recentFiles = recentFiles.slice(0, 20);
+  renderRecent();
+}
+const REC_KIND = { file: ['обработанный файл', '#i-file'], take: ['дубль', '#i-record'], ai: ['ИИ-голос', '#i-ai'] };
+// 42 с; 1 мин 05 с; 2 ч 59 мин; under a second still «1 с». Rounded first: 59.6 s is «1 мин 00 с», not «60 с»
+const recDuration = (sec) => {
+  const s = Math.max(1, Math.round(sec));
+  if (s < 60) return `${s} с`;
+  if (s < 3600) return `${Math.floor(s / 60)} мин ${String(s % 60).padStart(2, '0')} с`;
+  return `${Math.floor(s / 3600)} ч ${Math.floor((s % 3600) / 60)} мин`;
+};
+// The list lives as long as the app, which sits in the tray for days: past today the day is named
+function recAgo(at) {
+  const min = Math.floor((Date.now() - at) / 60000);
+  if (min < 1) return 'только что';
+  if (min < 60) return `${min} ${plural(min, 'минуту', 'минуты', 'минут')} назад`;
+  const when = new Date(at);
+  const time = when.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  if (at >= midnight) return `в ${time}`;
+  if (at >= new Date(midnight - 1).setHours(0, 0, 0, 0)) return `вчера в ${time}`;
+  return `${when.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })} в ${time}`;
+}
+function renderRecent() {
+  $('#recentCard').hidden = !recentFiles.length;
+  $('#recList').replaceChildren(
+    ...recentFiles.map((f) => {
+      const li = document.createElement('li');
+      const ico = document.createElement('span');
+      ico.className = 'rec-ico';
+      ico.append(icon(REC_KIND[f.kind][1]));
+      const text = document.createElement('span');
+      text.className = 'rec-text';
+      const name = document.createElement('b');
+      name.dir = 'auto';
+      name.textContent = name.title = f.name;
+      const meta = document.createElement('small');
+      meta.textContent = `${REC_KIND[f.kind][0]} · ${recDuration(f.seconds)} · ${recAgo(f.at)}`;
+      text.append(name, meta);
+      li.append(ico, text);
+      return li;
+    })
+  );
+}
+// «2 минуты назад» moves on by itself, but only while «Записи» is on screen
+let recentTimer = 0;
+function watchRecent(shown) {
+  clearInterval(recentTimer);
+  recentTimer = shown ? setInterval(renderRecent, 30000) : 0;
+  if (shown) renderRecent();
+}
+
 // A take: what the microphone gives right now. With the module installed that is already the
 // processed voice; without it, the take goes through the renderer like any other file.
 const takeBtn = $('#takeBtn');
-let take = null;
+// The take card while recording: the red circle becomes a square, a level bar and the time show; the button keeps its
+// `<i>` (its text is never written), only its name and tooltip change.
+function renderTake(started) {
+  $('#takeCard').classList.toggle('live', !!started);
+  takeBtn.setAttribute('aria-label', started ? 'Остановить' : 'Записать дубль');
+  $('#takeTitle').textContent = started ? 'Идёт запись' : 'Записать дубль';
+  $('#takeLive').hidden = !started;
+  if (!started) $('#takeLevel').style.transform = 'scaleX(0)';
+  $('#takeTime').textContent = '0:00';
+}
+const takeClock = (started) => {
+  $('#takeTime').textContent = clockText(performance.now() - started);
+  if (performance.now() > statusHold) liveStatus(); // the island's «Идёт запись дубля» keeps the same time
+};
 takeBtn.addEventListener('click', async () => {
   if (take) return take.rec.stop();
   if (sys.installed && engine.running && !engine.stream) {
@@ -2757,14 +3386,15 @@ takeBtn.addEventListener('click', async () => {
   const rec = new MediaRecorder(engine.stream);
   const chunks = [];
   const started = performance.now();
-  take = { rec, timer: setInterval(() => (takeBtn.textContent = `Остановить · ${Math.floor((performance.now() - started) / 1000)} с`), 250) };
-  takeBtn.classList.add('live');
+  take = { rec, started, timer: setInterval(() => takeClock(started), 250) };
+  renderTake(started);
+  if (performance.now() > statusHold) liveStatus();
   rec.ondataavailable = (e) => chunks.push(e.data);
   rec.onstop = async () => {
     clearInterval(take.timer);
     take = null;
-    takeBtn.classList.remove('live');
-    takeBtn.textContent = 'Записать дубль';
+    renderTake(0);
+    if (performance.now() > statusHold) liveStatus();
     try {
       const mono = await decodeMono(new Blob(chunks, { type: rec.mimeType }));
       const token = await window.auraSystem.renderBegin('Дубль');
@@ -2772,6 +3402,7 @@ takeBtn.addEventListener('click', async () => {
       const res = (await sendMono(token, mono)) ? await window.auraSystem.renderFinish(token, sys.installed ? null : systemLines(true, false)) : { ok: false };
       filesNote.className = res.ok ? 'footnote' : 'footnote warn';
       filesNote.textContent = res.ok ? `Дубль сохранён: «${res.name}», ${Math.round(res.seconds)} с.` : 'Не получилось сохранить дубль.';
+      if (res.ok) addRecent(res, 'take');
     } catch {
       filesNote.className = 'footnote warn';
       filesNote.textContent = 'Не получилось сохранить дубль.';
@@ -2783,6 +3414,7 @@ takeBtn.addEventListener('click', async () => {
 /* ───────── AI voices ─────────
  * Neural voice conversion with models the user adds. Off line for now: a recording goes in,
  * the same words in another voice come out. */
+const aiStatusNow = () => (fixture?.ai ? Promise.resolve(fixture.ai) : window.auraSystem.aiStatus()); // a dev run shows its fixture's models
 const aiNote = (text, warn = false) => {
   $('#aiNote').textContent = text;
   $('#aiNote').className = warn ? 'footnote warn' : 'footnote';
@@ -2790,10 +3422,35 @@ const aiNote = (text, warn = false) => {
 let aiBusy = false;
 let aiLiveOn = false; // this session only: the live voice never starts by itself
 const AI_LIVE_IDLE = $('#aiLiveText').textContent;
+const AI_OPEN = 'Открытые голоса';
+let aiLast = null; // the last status the page was drawn from: the hero follows the choice without a round trip
+// A voice's round avatar: its first letter (the open voices: «ОГ», or the timbre's number in the hero) on its own hue
+function aiAvatar(el, text, name) {
+  el.textContent = text;
+  el.classList.toggle('none', !name);
+  if (name) el.style.setProperty('--h', hueOf(name));
+  else el.style.removeProperty('--h');
+}
+const firstLetter = (name) => Array.from(name.trim())[0]?.toUpperCase() || '?';
+// «Выбран голос»: the voice that goes into the microphone, ringed while it is live
+function renderAiHero(s) {
+  aiLast = s;
+  const own = s.voices.find((v) => v.id === state.aiVoice && !aiRemoving.has(v.id));
+  const base = state.aiVoice === 'base' && s.base.present;
+  const name = !(base || own) ? '' : base ? `${AI_OPEN} · тембр ${state.aiSpeaker}` : own.name;
+  // Chosen, but the component is not in yet: the name stays (its radio is checked right below) and a line says when
+  const wait = $('#aiWait');
+  wait.hidden = !name || s.encoder;
+  if (name && !s.encoder) wait.textContent = s.downloading != null ? `Заработает, когда скачается компонент — ${Math.round(s.downloading * 100)} %` : `Заработает, когда скачается компонент — ${s.megabytes} МБ`;
+  $('#aiName').textContent = name || 'Голос не выбран';
+  $('#aiName').title = name;
+  aiAvatar($('#aiAva'), !name ? '?' : base ? String(state.aiSpeaker) : firstLetter(own.name), !name ? '' : base ? AI_OPEN : own.name);
+  $('#aiHero').classList.toggle('on', aiLiveOn);
+}
 async function setAiLive(on) {
   const box = $('#aiLive');
   if (on) {
-    if (!sys.installed) { box.checked = false; return aiNote('Живой режим работает через модуль в микрофоне: встройте его в Настройках.', true); }
+    if (!sys.installed) { box.checked = false; return aiNote('Живой режим работает через модуль в микрофоне: встройте его в «Настройках».', true); }
     if (!engine.running) { box.checked = false; return aiNote('Сначала включите сферу.', true); }
     aiNote('Загружаю нейросеть…');
     const res = await window.auraSystem.aiLive(true, state.aiVoice, state.aiPitch || 0, state.aiSpeaker || 0);
@@ -2802,28 +3459,78 @@ async function setAiLive(on) {
   } else {
     await window.auraSystem.aiLive(false);
     $('#aiLiveText').textContent = AI_LIVE_IDLE;
+    $('#aiLoad').hidden = true;
     aiNote('');
   }
   aiLiveOn = on;
   box.checked = on;
   pushSystem();
   syncMic(); // the live voice keeps the capture in the tray
+  if (aiLast) renderAiHero(aiLast);
 }
 $('#aiLive').addEventListener('change', (e) => setAiLive(e.target.checked));
 // How the conversion is keeping up, while it runs.
 setInterval(async () => {
   if (!aiLiveOn) return;
-  const s = await window.auraSystem.aiStatus();
+  const s = await aiStatusNow();
   if (!s.live?.on) { // the worker stopped: the module falls back to the ordinary voice by itself
     aiLiveOn = false;
     $('#aiLive').checked = false;
+    $('#aiLiveText').textContent = AI_LIVE_IDLE;
+    $('#aiLoad').hidden = true;
     pushSystem();
+    renderAiHero(s);
+    syncMic(); // nothing live keeps the capture in the tray any more
     return aiNote(s.live?.error ? `Живой режим остановился: ${s.live.error}` : 'Живой режим остановился.', true);
   }
-  if (s.live.ms) $('#aiLiveText').textContent = `В эфире. На каждые 240 мс звука уходит ${s.live.ms} мс расчёта (в худшем случае ${s.live.worst})${s.live.late ? `; не успел ${s.live.late} раз — звук прерывался` : ''}.`;
+  $('#aiLoad').hidden = !s.live.ms;
+  if (!s.live.ms) return;
+  $('#aiLiveText').textContent = `В эфире. На каждые 240 мс звука уходит ${s.live.ms} мс расчёта (в худшем случае ${s.live.worst})${s.live.late ? `; не успел ${s.live.late} раз — звук прерывался` : ''}.`;
+  // The load: how much of each 240 ms block the network needs; amber once it has fallen behind
+  $('#aiLoadBar').style.transform = `scaleX(${Math.min(1, s.live.ms / 240)})`;
+  $('#aiLoadV').textContent = `${s.live.ms} мс из 240`;
+  $('#aiLoad').classList.toggle('warn', s.live.worst > 240 || s.live.late > 0);
 }, 1500);
+let aiPoll = 0; // one progress poll at a time, however many times the page asks for a redraw
+let aiListKey = ''; // what the list was last built from
+let aiRows = null; // its live parts, updated in place between rebuilds
+const aiRemoving = new Map(); // id → timer: out of the list at once, its file deleted a few seconds later
+// «Убрать»: the voice leaves the list now, its file goes in 6 s; until then the island offers «Вернуть»
+function removeAiVoice(v) {
+  const wasChosen = state.aiVoice === v.id;
+  aiRemoving.set(v.id, setTimeout(async () => {
+    await window.auraSystem.aiRemove(v.id);
+    aiRemoving.delete(v.id);
+    renderAi();
+  }, 6500));
+  flash(`Голос «${v.name}» убран`, false, 6000, {
+    act: {
+      label: 'Вернуть',
+      run: () => {
+        if (!aiRemoving.has(v.id)) return;
+        clearTimeout(aiRemoving.get(v.id));
+        aiRemoving.delete(v.id);
+        if (wasChosen) {
+          state.aiVoice = v.id;
+          save();
+        }
+        liveStatus();
+        renderAi();
+      },
+    },
+  });
+  renderAi();
+}
 async function renderAi() {
-  const s = await window.auraSystem.aiStatus();
+  const s = await aiStatusNow();
+  clearTimeout(aiPoll);
+  aiPoll = 0;
+  const voices = s.voices.filter((v) => !aiRemoving.has(v.id));
+  // The engine card: a green check once the component is in, its download as a bar
+  $('#aiBadge').setAttribute('href', s.encoder ? '#i-check' : '#i-download');
+  $('#aiEngine').classList.toggle('ready', !!s.encoder);
+  $('#aiDlBar').hidden = s.downloading == null;
+  $('#aiDlBar i').style.transform = `scaleX(${s.downloading || 0})`;
   $('#aiEngineTitle').textContent = s.encoder ? 'Нейросеть готова' : 'Нужен компонент для ИИ-голосов';
   $('#aiEngineText').textContent = s.encoder
     ? 'Преобразование идёт на вашем компьютере, на видеокарте, если она есть. Ничего никуда не отправляется.'
@@ -2834,19 +3541,60 @@ async function renderAi() {
   get.hidden = s.encoder;
   get.disabled = s.downloading != null;
   get.textContent = s.downloading != null ? 'Скачиваю…' : `Скачать, ${s.megabytes} МБ`;
-  if (state.aiVoice === 'base' ? !s.base.present : !s.voices.some((v) => v.id === state.aiVoice)) state.aiVoice = s.base.present ? 'base' : s.voices[0]?.id || '';
-  // The open voices come first: one free model, 109 timbres.
-  const open = document.createElement('label');
-  open.className = 'ai-voice';
-  const openName = document.createElement('b');
-  openName.textContent = 'Открытые голоса';
-  const openKind = document.createElement('small');
-  if (s.base.present) {
+  if (state.aiVoice === 'base' ? !s.base.present : !voices.some((v) => v.id === state.aiVoice)) state.aiVoice = s.base.present ? 'base' : voices[0]?.id || '';
+  const key = JSON.stringify([s.base.present, s.base.speakers, s.base.downloading != null, voices.map((v) => [v.id, v.name, v.pitched])]);
+  if (key === aiListKey && aiRows) {
+    // Nothing to rebuild: focus, a typed timbre number and a half-done click stay where they are
+    const r = aiRows;
+    if (r.get) r.get.textContent = s.base.downloading != null ? `Скачиваю… ${Math.round(s.base.downloading * 100)} %` : `Скачать, ${s.base.megabytes} МБ`;
+    if (r.num && document.activeElement !== r.num) r.num.value = state.aiSpeaker;
+    if (r.num) r.kind.textContent = `тембр ${state.aiSpeaker} из ${s.base.speakers}`;
+    for (const [id, pick] of r.picks) pick.checked = id === state.aiVoice;
+  } else {
+    aiListKey = key;
+    aiRows = { get: null, num: null, kind: null, picks: new Map() };
+    buildAiList(s, voices);
+  }
+  for (const id of ['aiTry', 'aiFile']) $('#' + id).disabled = aiBusy || !s.encoder || !state.aiVoice;
+  $('#aiLive').disabled = (!s.encoder || !state.aiVoice) && !aiLiveOn;
+  renderAiHero(s);
+  if (s.downloading != null || s.base.downloading != null) aiPoll = setTimeout(renderAi, 700);
+}
+function buildAiList(s, voices) {
+  // A row of the list: [radio] avatar, name over a line of detail, and its own control at the end
+  const row = (name, avatar, kind) => {
+    const el = document.createElement('label');
+    el.className = 'ai-voice';
+    const ava = document.createElement('span');
+    ava.className = 'ava';
+    ava.setAttribute('aria-hidden', 'true'); // inside the radio's label: its letters must not join the radio's name
+    aiAvatar(ava, avatar, name);
+    const text = document.createElement('span');
+    text.className = 'vr-text';
+    const b = document.createElement('b');
+    b.textContent = name;
+    b.title = name;
+    const small = document.createElement('small');
+    small.textContent = kind;
+    text.append(b, small);
+    el.append(ava, text);
+    return { el, small };
+  };
+  // Its own name: the row's label also holds the stepper and «Убрать», which must not join what the radio is called
+  const radio = (id, name, onPick) => {
     const pick = document.createElement('input');
     pick.type = 'radio';
     pick.name = 'aiVoice';
-    pick.checked = state.aiVoice === 'base';
-    pick.addEventListener('change', () => { state.aiVoice = 'base'; save(); renderAi(); });
+    pick.checked = id === state.aiVoice;
+    pick.setAttribute('aria-label', name);
+    pick.addEventListener('change', onPick);
+    aiRows.picks.set(id, pick);
+    return pick;
+  };
+  // The open voices come first: one free model, 109 timbres.
+  const { el: open, small: openKind } = row(AI_OPEN, 'ОГ', s.base.present ? `тембр ${state.aiSpeaker} из ${s.base.speakers}` : `${s.base.speakers} тембров, бесплатно`);
+  if (s.base.present) {
+    const pick = radio('base', AI_OPEN, () => { state.aiVoice = 'base'; save(); renderAi(); });
     const num = document.createElement('input');
     num.type = 'number';
     num.min = 0;
@@ -2854,9 +3602,36 @@ async function renderAi() {
     num.value = state.aiSpeaker;
     num.className = 'ai-speaker';
     num.setAttribute('aria-label', 'Номер тембра');
-    num.addEventListener('change', () => { state.aiSpeaker = clamp(Math.round(Number(num.value) || 0), 0, s.base.speakers - 1); num.value = state.aiSpeaker; state.aiVoice = 'base'; save(); if (aiLiveOn) window.auraSystem.aiLiveSet(state.aiPitch || 0, state.aiSpeaker); });
-    openKind.textContent = `тембр № из ${s.base.speakers}`;
-    open.append(pick, openName, openKind, num);
+    // The number and its − / + share one step: it picks the open voices, and a live voice changes timbre at once
+    const setSpeaker = (n) => {
+      state.aiSpeaker = clamp(Math.round(Number(n) || 0), 0, s.base.speakers - 1);
+      num.value = state.aiSpeaker;
+      state.aiVoice = 'base';
+      pick.checked = true;
+      save();
+      if (aiLiveOn) window.auraSystem.aiLiveSet(state.aiPitch || 0, state.aiSpeaker);
+      openKind.textContent = `тембр ${state.aiSpeaker} из ${s.base.speakers}`;
+      renderAiHero(aiLast || s); // the latest status: the list may be older than the last poll
+    };
+    num.addEventListener('change', () => setSpeaker(num.value));
+    const step = (d, label, text) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.d = d;
+      b.setAttribute('aria-label', label);
+      b.textContent = text;
+      b.addEventListener('click', (e) => {
+        e.preventDefault(); // it sits in the row's label
+        setSpeaker(state.aiSpeaker + d);
+      });
+      return b;
+    };
+    const stepper = document.createElement('span');
+    stepper.className = 'stepper';
+    stepper.append(step(-1, 'Предыдущий тембр', '−'), num, step(1, 'Следующий тембр', '+'));
+    open.prepend(pick);
+    open.append(stepper);
+    Object.assign(aiRows, { num, kind: openKind });
   } else {
     const get = document.createElement('button');
     get.type = 'button';
@@ -2870,38 +3645,30 @@ async function renderAi() {
       if (!(await done)) aiNote('Не получилось скачать открытые голоса. Проверьте интернет и попробуйте ещё раз.', true);
       renderAi();
     });
-    openKind.textContent = `${s.base.speakers} тембров, бесплатно`;
-    open.append(openName, openKind, get);
+    open.append(get);
+    aiRows.get = get;
   }
   const list = $('#aiVoices');
   list.replaceChildren(
     open,
-    ...(s.voices.length
-      ? s.voices.map((v) => {
-          const row = document.createElement('label');
-          row.className = 'ai-voice';
-          const pick = document.createElement('input');
-          pick.type = 'radio';
-          pick.name = 'aiVoice';
-          pick.checked = v.id === state.aiVoice;
-          pick.addEventListener('change', () => { state.aiVoice = v.id; save(); });
-          const name = document.createElement('b');
-          name.textContent = v.name;
-          const kind = document.createElement('small');
-          kind.textContent = v.pitched ? 'с высотой' : 'без высоты';
+    ...(voices.length
+      ? voices.map((v) => {
+          const { el } = row(v.name, firstLetter(v.name), v.pitched ? 'свой голос · с высотой' : 'свой голос · без высоты');
+          el.prepend(radio(v.id, v.name, () => { state.aiVoice = v.id; save(); renderAiHero(aiLast || s); }));
           const del = document.createElement('button');
           del.type = 'button';
-          del.className = 'link';
+          del.className = 'link quiet';
           del.textContent = 'Убрать';
-          del.addEventListener('click', async (e) => { e.preventDefault(); await window.auraSystem.aiRemove(v.id); renderAi(); });
-          row.append(pick, name, kind, del);
-          return row;
+          del.setAttribute('aria-label', `Убрать голос «${v.name}»`);
+          del.addEventListener('click', (e) => {
+            e.preventDefault();
+            removeAiVoice(v);
+          });
+          el.append(del);
+          return el;
         })
       : [Object.assign(document.createElement('p'), { className: 'ai-empty', textContent: 'Свои голоса: файл модели RVC второго поколения — .pth (как их обычно выкладывают; aura.txt сама переведёт его в нужный вид, не запуская ничего из файла) или .onnx. Файл .index не нужен.' })])
   );
-  for (const id of ['aiTry', 'aiFile']) $('#' + id).disabled = aiBusy || !s.encoder || !state.aiVoice;
-  $('#aiLive').disabled = (!s.encoder || !state.aiVoice) && !aiLiveOn;
-  if (s.downloading != null || s.base.downloading != null) setTimeout(renderAi, 700);
 }
 $('#aiGet').addEventListener('click', async () => {
   const done = window.auraSystem.aiDownload();
@@ -2941,7 +3708,7 @@ async function aiRun(mono, label) {
   aiBusy = true;
   renderAi();
   const tick = setInterval(async () => {
-    const s = await window.auraSystem.aiStatus();
+    const s = await aiStatusNow();
     if (s.converting != null) aiNote(`${label}… ${Math.round(s.converting * 100)} %`);
   }, 500);
   aiNote(`${label}…`);
@@ -2989,6 +3756,7 @@ $('#aiFile').addEventListener('click', async () => {
   if (!token) return aiNote('');
   const res = (await sendMono(token, out)) ? await window.auraSystem.renderFinish(token, null) : { ok: false };
   aiNote(res.ok ? `Готово: «${res.name}», ${Math.round(res.seconds)} с.` : 'Не получилось сохранить файл.', !res.ok);
+  if (res.ok) addRecent(res, 'ai');
 });
 
 /* ───────── Party ─────────
@@ -3056,7 +3824,7 @@ async function startAppCapture(pid) {
     partyFeed = { ctx, node, stream: dest.stream };
   }
   partyAppPid = pid;
-  if (!(await window.auraSystem.partyCapture(pid))) { partyAppPid = 0; $('#partyApp').value = ''; renderParty(); return partyNote('Не получилось начать захват этой программы.', true); }
+  if (!(await window.auraSystem.partyCapture(pid))) { partyAppPid = 0; $('#partyApp').value = ''; renderParty(); return partyNote('Не получилось начать захват этой программы.', true); } // the pane stays on «Программа»: the user is choosing
   await partyFeed.ctx.resume();
   partyStream = partyFeed.stream;
   partyRtc?.setSource(partyStream);
@@ -3069,12 +3837,35 @@ async function startAppCapture(pid) {
 window.auraSystem?.onPartyPcm?.((pcm) => partyAppPid && partyFeed?.node.port.postMessage(pcm, [pcm]));
 async function listPartyApps() {
   const select = $('#partyApp');
-  const apps = await window.auraSystem.partyApps();
+  const apps = await ('partyApps' in (fixture || {}) ? Promise.resolve(fixture.partyApps) : window.auraSystem.partyApps());
   if (apps === null) { select.disabled = true; select.options[0].textContent = 'Захват программ появится после обновления модуля'; return; }
   const keep = String(partyAppPid || '');
   select.replaceChildren(new Option('Не выбрана — источник: окно пати', ''), ...apps.map((a) => new Option(`${a.name} — ${a.title}`, String(a.pid))));
   select.value = [...select.options].some((o) => o.value === keep) ? keep : '';
 }
+// «Сайт | Программа»: which pane shows. Picking «Программа» changes nothing yet — the source changes when a program is
+// picked; «Сайт» while a program is captured drops it (the select's own change goes back to the window).
+let partySrcView = partyAppPid ? 'app' : 'site';
+function renderPartySrc() {
+  for (const b of $('#partySrc').children) b.setAttribute('aria-checked', String(b.dataset.src === partySrcView));
+  $('#partyPaneSite').hidden = partySrcView !== 'site';
+  $('#partyPaneApp').hidden = partySrcView !== 'app';
+  rovingTabs($('#partySrc'));
+}
+for (const b of $('#partySrc').children) {
+  b.addEventListener('click', () => {
+    if (b.dataset.src === partySrcView) return;
+    partySrcView = b.dataset.src;
+    if (partySrcView === 'site' && partyAppPid) {
+      $('#partyApp').value = '';
+      $('#partyApp').dispatchEvent(new Event('change'));
+    }
+    renderPartySrc();
+    if (partySrcView === 'app') listPartyApps(); // the list (or «появится после обновления модуля») before the select is touched
+  });
+}
+renderPartySrc();
+if (partySrcView === 'app') listPartyApps();
 $('#partyApp').addEventListener('pointerdown', listPartyApps);
 $('#partyApp').addEventListener('focus', listPartyApps);
 $('#partyApp').addEventListener('change', async (e) => {
@@ -3097,6 +3888,10 @@ async function renderParty() {
   if (s.open && !partyStream) startPartyCapture();
 }
 $('#partyUrl').value = state.partyUrl || '';
+// The address row is no <label> (its button would join the field's name): a click on its empty part still reaches the field
+$('#partyUrl').closest('.addr').addEventListener('click', (e) => {
+  if (!e.target.closest('input, button')) $('#partyUrl').focus();
+});
 $('#partyOpen').addEventListener('click', async () => {
   state.partyUrl = $('#partyUrl').value.trim();
   save();
@@ -3111,9 +3906,9 @@ $('#partyClose').addEventListener('click', async () => {
   renderParty();
 });
 $('#partyBeep').addEventListener('click', async () => {
-  if (!sys.installed) return partyNote('Подмешивание идёт через модуль в микрофоне: встройте его в Настройках.', true);
+  if (!sys.installed) return partyNote('Подмешивание идёт через модуль в микрофоне: встройте его в «Настройках».', true);
   await window.auraSystem.partyBeep();
-  partyNote('Сигнал отправлен. Если модуль ещё не обновлён, его не будет слышно — обновите модуль в Настройках.');
+  partyNote('Сигнал отправлен. Если модуль ещё не обновлён, его не будет слышно — обновите модуль в «Настройках».');
 });
 setInterval(() => {
   if (!state.party || partyTab.getAttribute('aria-selected') !== 'true') return;
@@ -3135,15 +3930,26 @@ const partyPeople = new Map(); // id → { name, state: 'asking' | 'in' | 'on' }
 const partyVoice = new Audio(); // guest: what the host passes on
 function renderPeople() {
   const box = $('#partyMembers');
+  // Asking first (a stable sort: the rest keep their order), so a late guest is never folded into «+N» or the list's end
+  const people = [...partyPeople].sort(([, a], [, b]) => (b.state === 'asking') - (a.state === 'asking'));
   box.replaceChildren(
-    ...[...partyPeople].map(([id, p]) => {
+    ...people.map(([id, p]) => {
       const row = document.createElement('div');
       row.className = 'party-member';
-      const name = document.createElement('span');
-      name.textContent = p.name;
+      row.dataset.state = p.state;
+      const ava = document.createElement('span');
+      ava.className = 'ava';
+      ava.setAttribute('aria-hidden', 'true');
+      ava.textContent = firstLetter(p.name);
+      ava.style.setProperty('--h', hueOf(p.name));
+      const text = document.createElement('span');
+      text.className = 'm-text';
+      const name = document.createElement('b');
+      name.dir = 'auto';
+      name.textContent = name.title = p.name;
       const note = document.createElement('small');
       note.textContent = p.state === 'asking' ? 'хочет войти' : p.state === 'on' ? 'на связи' : 'соединяется…';
-      name.append(note);
+      text.append(name, note);
       const actions = document.createElement('span');
       actions.className = 'party-actions';
       const button = (label, cls, fn) => {
@@ -3160,10 +3966,17 @@ function renderPeople() {
       } else {
         button('Убрать', 'pill small', () => window.auraSystem.partyKick(id));
       }
-      row.append(name, actions);
+      row.append(ava, text, actions);
       return row;
     })
   );
+  AuraView.friends({
+    role: partyRole,
+    joined: partyGuestIn,
+    people: people.map(([, p]) => ({ name: p.name, state: p.state, letter: firstLetter(p.name), hue: hueOf(p.name) })),
+  });
+  // Nobody is waiting any more (let in, refused, gone, the party closed): the green dot on «Пати» goes too
+  if (![...partyPeople.values()].some((p) => p.state === 'asking')) AuraView.attention({ party: false });
   publishHubState(); // every change of partyPeople / partyRole ends here
 }
 // Впустить — люди обновятся сами, событием member; отказать — убрать из списка сразу
@@ -3174,12 +3987,30 @@ function answerGuest(id, ok) {
     renderPeople();
   }
 }
+let partyGuestIn = false; // the guest's sound is connected (set by onPeer, never read from the status text)
 function renderPartyNet(status = '') {
   $('#partyIdle').hidden = !!partyRole;
   $('#partyLive').hidden = !partyRole;
   $('#partyCopy').hidden = partyRole !== 'host';
-  if (status) $('#partyStatus').textContent = status;
-  else if (partyRole === 'host') $('#partyStatus').innerHTML = `Пати открыта. Код: <b>${partyCodeNow}</b>`; // the code is this app's own, from a fixed alphabet
+  const box = $('#partyStatus');
+  box.classList.toggle('code-block', partyRole === 'host' && !status);
+  if (status) box.textContent = status;
+  else if (partyRole === 'host') {
+    const lab = document.createElement('span');
+    lab.className = 'code-lab';
+    lab.textContent = 'Код пати — отправьте друзьям';
+    const code = document.createElement('span');
+    code.className = 'code';
+    code.textContent = partyCodeNow;
+    box.replaceChildren(lab, code);
+  } else if (!partyRole) box.textContent = '';
+  // The tag in the card's head: закрыта (grey), открыта / в пати (green), подключаюсь (blinking)
+  const tag = !partyRole ? 'пати закрыта' : partyRole === 'host' ? 'пати открыта' : partyGuestIn ? 'в пати' : 'подключаюсь';
+  $('#partyTagText').textContent = tag;
+  $('#partyTag').classList.toggle('off', !partyRole);
+  $('#partyTag').classList.toggle('wait', partyRole === 'guest' && !partyGuestIn);
+  $('#partyLeave').hidden = !partyRole;
+  $('#partyLeave').textContent = partyRole === 'host' ? 'Закрыть пати' : 'Выйти';
   renderPeople();
 }
 async function partyStop(note = '') {
@@ -3187,6 +4018,7 @@ async function partyStop(note = '') {
   await partyRtc?.destroy();
   partyRtc = null;
   partyRole = null;
+  partyGuestIn = false;
   syncMic();
   partyPeople.clear();
   partyVoice.srcObject = null;
@@ -3223,7 +4055,10 @@ const newPartyRtc = () =>
     onPeer: (id, s, piped) => {
       const p = partyPeople.get(id);
       if (p && s === 'connected') { p.state = 'on'; renderPeople(); }
-      if (partyRole === 'guest' && s === 'connected') renderPartyNet('Вы в пати. Слышите то, что звучит у хоста; ваш микрофон идёт собеседнику.');
+      if (partyRole === 'guest' && s === 'connected') {
+        partyGuestIn = true;
+        renderPartyNet('Вы в пати. Слышите то, что звучит у хоста; ваш микрофон идёт собеседнику.');
+      }
       if (s === 'connected' && piped) partyNote('Обычный звуковой канал не пробился через сеть — звук идёт по запасному. Задержка может быть чуть больше.');
     },
   });
@@ -3233,7 +4068,7 @@ $('#partyName').addEventListener('change', (e) => { state.partyName = e.target.v
 async function startPartyHost() {
   if (state.partyDiscord) return { error: 'сначала выключите пати через Discord' }; // кнопка в это время недоступна
   if (!sys.installed) {
-    partyNote('Голоса друзей попадают в микрофон через модуль: встройте его в Настройках.', true);
+    partyNote('Голоса друзей попадают в микрофон через модуль: встройте его в «Настройках».', true);
     return { error: 'aura.txt не встроена в микрофон' };
   }
   partyNote('Создаю пати…');
@@ -3247,7 +4082,7 @@ async function startPartyHost() {
   partyCodeNow = res.code;
   partyRtc = newPartyRtc();
   partyRtc.setSource(partyStream);
-  partyNote(partyStream ? '' : 'Откройте окно пати выше — друзья будут слышать его звук.');
+  partyNote(partyStream ? '' : 'Выберите сайт или программу в «Что слушаем» — друзья будут слышать их звук.');
   renderPartyNet();
   return { code: res.code };
 }
@@ -3266,6 +4101,7 @@ $('#partyJoin').addEventListener('click', async () => {
   partyRtc = newPartyRtc();
   await partyRtc.asGuest(mic);
   partyRole = 'guest';
+  partyGuestIn = false;
   syncMic(); // a party keeps the capture in the tray (see «The microphone in the tray»)
   const res = await window.auraSystem.partyJoin($('#partyCode').value, name);
   if (res.error) {
@@ -3290,12 +4126,18 @@ function partyVerdict(c) {
   return { ok: true, text: `Проверка связи: всё в порядке — справочник доступен (${(c.ms / 1000).toFixed(1)} с), сеть обычная, серверы звукового канала отвечают (${c.stun} из ${c.stunAll}).` };
 }
 $('#partyCheck').addEventListener('click', async (e) => {
-  e.target.disabled = true;
+  const btn = e.currentTarget; // e.target is often the icon or a line of text inside the row
+  const hint = btn.querySelector('small');
+  const was = hint.textContent;
+  btn.disabled = true;
+  hint.textContent = 'Проверяю связь, до 15 секунд…';
   partyNote('Проверяю связь, до 15 секунд…');
   const verdict = partyVerdict(await window.auraSystem.partyCheck());
   partyNote(verdict.text, !verdict.ok);
-  e.target.disabled = false;
+  hint.textContent = was;
+  btn.disabled = false;
 });
+$('#partyHowOpen').addEventListener('click', (e) => AuraView.openSheet('partyHow', e.currentTarget));
 $('#partyCode').addEventListener('keydown', (e) => e.key === 'Enter' && $('#partyJoin').click());
 // The button and the hub's party.stop
 function leaveParty() {
@@ -3305,8 +4147,16 @@ function leaveParty() {
   return done;
 }
 $('#partyLeave').addEventListener('click', () => leaveParty());
+// Someone asks to come in: the window jumps to «Пати» when it is in sight; otherwise a green dot waits on the tab
+function partyRequest(p, jump) {
+  partyPeople.set(p.id, { name: p.name, state: 'asking' });
+  renderPeople();
+  flash(`${p.name} хочет войти в пати`);
+  if (jump) showTab('party');
+  if (partyTab.getAttribute('aria-selected') !== 'true') AuraView.attention({ party: true });
+}
 window.auraSystem?.onParty?.((name, p) => {
-  if (name === 'request') { partyPeople.set(p.id, { name: p.name, state: 'asking' }); renderPeople(); flash(`${p.name} хочет войти в пати`); if (windowVisible) showTab('party'); }
+  if (name === 'request') partyRequest(p, windowVisible);
   if (name === 'member') { partyPeople.set(p.id, { name: p.name, state: 'in' }); renderPeople(); partyRtc?.addGuest(p.id); }
   if (name === 'left') { partyPeople.delete(p.id); partyRtc?.close(p.id); renderPeople(); }
   if (name === 'signal') partyRtc?.onSignal(p.id, p.msg);
@@ -3314,7 +4164,7 @@ window.auraSystem?.onParty?.((name, p) => {
   if (name === 'waiting') renderPartyNet('Нашёл пати. Жду, пока хост впустит…');
   if (name === 'joined') renderPartyNet('Вас впустили, соединяюсь…');
   if (name === 'denied') { partyRtc?.micStream?.getTracks().forEach((t) => t.stop()); partyStop('Хост не впустил.'); }
-  if (name === 'capture-ended' && partyAppPid) { partyAppPid = 0; $('#partyApp').value = ''; stopPartyCapture(); partyNote('Программа закрылась — захват остановлен.'); renderParty(); }
+  if (name === 'capture-ended' && partyAppPid) { partyAppPid = 0; partySrcView = 'site'; renderPartySrc(); $('#partyApp').value = ''; stopPartyCapture(); partyNote('Программа закрылась — захват остановлен.'); renderParty(); }
   if (name === 'ended' && partyRole === 'guest') { partyRtc?.micStream?.getTracks().forEach((t) => t.stop()); partyStop('Пати закрыта.'); }
   if (name === 'discord') { partyDiscordNow = { ...partyDiscordNow, ...p }; renderPartyDiscord(); publishHubState(); }
 });
@@ -3323,13 +4173,14 @@ renderPartyNet();
 function applyPartySwitch() {
   partyTab.hidden = !state.party;
   $('#partyOn').checked = !!state.party;
+  if (!state.party) AuraView.attention({ party: false }); // the tab shown again later carries no old dot
   if (!state.party && partyTab.getAttribute('aria-selected') === 'true') showTab('voice');
 }
 // The switch in Settings, and party.start when the section is off
 async function setPartyOn(on) {
   state.party = on;
   save();
-  if (!state.party) { partyAppPid = 0; await window.auraSystem.partyCaptureStop(); stopPartyCapture(); await window.auraSystem.partyClose(); if (partyRole) await partyStop(); }
+  if (!state.party) { partyAppPid = 0; partySrcView = 'site'; renderPartySrc(); $('#partyApp').value = ''; await window.auraSystem.partyCaptureStop(); stopPartyCapture(); await window.auraSystem.partyClose(); if (partyRole) await partyStop(); }
   applyPartySwitch();
   pushSystem();
   syncMic(); // with «Пати через Discord» on, the party keeps the capture in the tray (see «The microphone in the tray»)
@@ -3346,6 +4197,7 @@ const PARTY_WHERE = ['window', 'browser'];
 let partyDiscordNow = { available: false, on: false, site: false, found: false, hearing: false }; // что сообщил main.js
 const partyPreloadWanted = () => !!(state.party && state.partyDiscord && state.partyDiscordWhere === 'window');
 async function tellPartyDiscord() {
+  if (DATA) return renderPartyDiscord(); // dev runs never reach the real Discord capture or the cable
   if (state.party && state.partyDiscord) await namesNow(); // launched into the tray: the cable is found by its name
   await partyCableFind();
   const on = !!(state.party && state.partyDiscord);
@@ -3369,7 +4221,7 @@ function renderPartyDiscord() {
   const cable = partyCableNow;
   const pick = !cable.id && state.partyCableId === '' && cable.vb; // кабель есть, но в списке выбрано «Не выбран»
   let text = '';
-  if (!s.available) text = 'Недоступно: нет компонента захвата звука — обновите Aura';
+  if (!s.available) text = 'Недоступно: нет компонента захвата звука — обновите aura.txt';
   else if (browser) {
     text = !cable.id ? (pick ? 'Выберите кабель в списке' : 'Нужен виртуальный звуковой кабель')
       : cableFailed ? 'Не получилось вывести звук в кабель'
@@ -3384,20 +4236,27 @@ function renderPartyDiscord() {
   const viaCable = state.partyDiscordWhere === 'browser';
   $('#partyWhereRow').hidden = false;
   for (const b of $('#partyWhere').children) b.setAttribute('aria-checked', String(b.dataset.where === state.partyDiscordWhere));
+  rovingTabs($('#partyWhere'));
   $('#partyCableRow').hidden = !viaCable;
   $('#partyCableNeed').hidden = !viaCable;
   $('#partyCableNote').textContent = cable.id
     ? 'Для сайта в браузере нужен виртуальный звуковой кабель — у вас он уже есть. Это драйвер стороннего разработчика, например VB-Cable.'
-    : 'Для сайта в браузере нужен виртуальный звуковой кабель, например бесплатный VB-Cable. Это драйвер стороннего разработчика: Aura его не устанавливает. Скачайте и установите его сами — после этого он появится здесь.';
+    : 'Для сайта в браузере нужен виртуальный звуковой кабель, например бесплатный VB-Cable. Это драйвер стороннего разработчика: aura.txt его не устанавливает. Скачайте и установите его сами — после этого он появится здесь.';
   $('#partyCableGet').textContent = cable.id ? 'Страница VB-Cable' : 'Скачать VB-Cable';
   const hint = $('#partyCableHint');
   hint.hidden = !(browser && s.available && partyDiscordHearing());
-  hint.textContent = `В браузере выберите микрофоном „${cable.mic}“ — только для этого сайта.`;
+  hint.textContent = `В браузере выберите микрофоном «${cable.mic}» — только для этого сайта.`;
   $('#partyCableDefault').hidden = !(browser && cable.isDefault);
   const code = on; // пати по коду в это время недоступна
   for (const id of ['partyCreate', 'partyJoin', 'partyCode']) $('#' + id).disabled = code;
   $('#partyCodeOff').hidden = !code;
+  // Nothing under the veil stays in the Tab order: the name, the code, «Скопировать код», the members' buttons
+  for (const el of $('#partyFriends').children) if (el.id !== 'partyCodeOff') el.inert = code;
 }
+$('#partyDiscordOff').addEventListener('click', () => {
+  $('#partyDiscord').checked = false;
+  $('#partyDiscord').dispatchEvent(new Event('change'));
+});
 // Переключатель и команда хаба party.discord. Ошибки — текстом хаба.
 async function setPartyDiscord(on) {
   if (on && partyRole) throw new Error('сначала выйдите из пати по коду');
@@ -3432,7 +4291,7 @@ $('#partyWhere').addEventListener('click', (e) => {
   if (b) setPartyDiscordWhere(b.dataset.where);
 });
 
-/* Вариант «В моём браузере»: устройство кабеля и смесь, которая в него играет.
+/* Вариант «В браузере»: устройство кабеля и смесь, которая в него играет.
  * Автопоиск берёт только VB-Cable; Steam Streaming и прочие выходы — только если человек выбрал их сам. */
 const CABLE_AUTO = /VB-Audio|CABLE Input/i;
 const CABLE_NEVER_AUTO = /steam streaming/i;
@@ -3484,7 +4343,7 @@ function partyCableSync() {
   return cableChain;
 }
 async function partyCableApply() {
-  const want = !TEST && !PROBE && state.party && state.partyDiscord && state.partyDiscordWhere === 'browser' && partyDiscordNow.available && partyCableNow.id;
+  const want = !DATA && !TEST && !PROBE && state.party && state.partyDiscord && state.partyDiscordWhere === 'browser' && partyDiscordNow.available && partyCableNow.id;
   const voice = want ? partyCableVoice() : '';
   const key = want ? [partyCableNow.id, voice, voice === 'mic' ? state.inputId : '', voice === 'engine' ? engine.generation : ''].join('|') : '';
   if (key === cableKey) return;
@@ -3538,8 +4397,9 @@ $('#partyDiscord').addEventListener('change', async (e) => {
 });
 tellPartyDiscord();
 $('#partyOn').addEventListener('change', (e) => setPartyOn(e.target.checked));
-$('#partyForget').addEventListener('click', async (e) => {
-  e.preventDefault();
+$('#partyForget').addEventListener('click', (e) => AuraView.openSheet('partyForget', e.currentTarget));
+$('#partyForgetYes').addEventListener('click', async () => {
+  AuraView.closeSheets(); // focus goes back to «Удалить…»
   stopPartyCapture();
   await window.auraSystem.partyForget();
   flash('Данные пати удалены: входы на сайты, куки, кэш');
@@ -3565,18 +4425,29 @@ $('#autostart').addEventListener('change', async (e) => {
 
 /* ───────── Updates ───────── */
 const updateBtn = $('#updateBtn');
+// The chip widens the title bar's left side and so narrows the island: below 1100 px it says it short
+const narrowQuery = matchMedia('(max-width: 1100px)');
+let updateLabel = null; // [full, short]
+function renderUpdateBtn(full, short) {
+  if (full) updateLabel = [full, short];
+  if (!updateLabel) return;
+  updateBtn.textContent = narrowQuery.matches ? updateLabel[1] : updateLabel[0];
+  updateBtn.title = updateLabel[0];
+  updateBtn.setAttribute('aria-label', updateLabel[0]);
+}
+narrowQuery.addEventListener('change', () => renderUpdateBtn());
 async function checkUpdate() {
   if (!state.autoUpdate || TEST || !window.auraSystem?.checkUpdate) return;
   const u = await window.auraSystem.checkUpdate();
   updateBtn.hidden = !u;
-  if (u) updateBtn.textContent = `Обновить до ${u.version}`;
+  if (u) renderUpdateBtn(`Обновить до ${u.version}`, 'Обновить');
 }
 updateBtn.addEventListener('click', async () => {
   updateBtn.disabled = true;
-  updateBtn.textContent = 'Скачиваю обновление…';
+  renderUpdateBtn('Скачиваю обновление…', 'Скачиваю…');
   if (!(await window.auraSystem.installUpdate())) { // on success the app closes and the installer takes over
     updateBtn.disabled = false;
-    updateBtn.textContent = 'Не скачалось — попробовать ещё раз';
+    renderUpdateBtn('Не скачалось — попробовать ещё раз', 'Ещё раз');
   }
 });
 $('#autoUpdate').checked = state.autoUpdate !== false;
@@ -3590,10 +4461,12 @@ $('#autoUpdate').addEventListener('change', (e) => {
 /* ───────── Output loudness and hum ───────── */
 const loudSelect = $('#loudTarget');
 loudSelect.value = String(state.loud || 0);
+loudSelect.title = optionTip(loudSelect);
 loudSelect.addEventListener('change', () => {
   state.loud = Number(loudSelect.value) || 0;
   applyAll();
   save();
+  renderChain();
 });
 $('#dehum').checked = !!state.dehum;
 $('#dehum').addEventListener('change', (e) => {
@@ -3605,6 +4478,7 @@ $('#dehum').addEventListener('change', (e) => {
 const humHzEl = $('#humHz');
 function renderHumHz() {
   for (const b of humHzEl.children) b.setAttribute('aria-checked', String(Number(b.dataset.hz) === state.humHz));
+  rovingTabs(humHzEl);
 }
 function setHumHz(hz) {
   state.humHz = hz === 60 ? 60 : 50;
@@ -3616,29 +4490,23 @@ humHzEl.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b) setHumHz(Number(b.dataset.hz));
 });
-humHzEl.addEventListener('keydown', (e) => {
-  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-  e.preventDefault();
-  setHumHz(state.humHz === 60 ? 50 : 60);
-  humHzEl.querySelector('[aria-checked="true"]')?.focus();
-});
 renderHumHz();
 
 /* ───────── «Улучшить голос» and «Привычный голос» ─────────
  * Both sit on top of the preset and the equalizer: they never move the bands, so a preset can be
  * switched under them and the bands tuned by hand, and either one at zero is exactly no change. */
-const enhanceInput = $('#enhance');
-function renderEnhance() {
-  enhanceInput.value = state.enhance;
-  $('#enhanceVal').textContent = state.enhance ? String(state.enhance) : 'Выкл';
-  fill(enhanceInput);
-}
-enhanceInput.addEventListener('input', () => {
-  state.enhance = clamp(Math.round(Number(enhanceInput.value) || 0), 0, 100);
+// «Улучшить голос» is the ring around the orb (#enhance, role=slider); the view owns its gestures and calls setEnhance
+function setEnhance(v) {
+  v = clamp(Math.round(Number(v) || 0), 0, 100);
+  if (v === state.enhance) return;
+  state.enhance = v;
   renderEnhance();
   applyAll();
   save();
-});
+}
+function renderEnhance() {
+  AuraView.enhance(state.enhance); // also writes #enhanceVal: «Выкл» at 0, else the number
+}
 renderEnhance();
 $('#selfHear').checked = !!state.selfHear;
 $('#selfHear').addEventListener('change', (e) => {
@@ -3706,23 +4574,30 @@ $('#coachClose').addEventListener('click', () => {
   renderCoach(null);
 });
 
-/* ───────── Orb + meters ───────── */
-const cv = $('#orb');
-const g = cv.getContext('2d');
-const DPR = Math.min(devicePixelRatio || 1, 2);
-cv.width = cv.height = 260 * DPR;
+/* ───────── Orb + meters ─────────
+ * The orb is drawn by sfera/orb.js and the meters by the view: this loop only measures and eases (AuraView.frame). */
 const bands = new Float32Array(12);
 let level = 0;
 let energy = 0;
-let hue = PRESETS[state.preset]?.hue ?? 212;
-let rot = 0;
+let hue = orbHue();
+let metersBlank = false;
+let lastMeters = null; // { lufs } from the module, for the chain's «Выход»; null without it
+let lastChain = 0;
+// Dev only (--data with levels): a speaking voice for the shots, the same every run
+const devVoice = (now) => {
+  const t = now / 1000;
+  if (t % 6 >= 4.5) return 0.03 + 0.025 * Math.sin(t * 5); // 1.5 s pause in every 6 s (12–16.5 s is speech: the 14 s shot)
+  const syl = 0.5 + 0.5 * Math.sin(t * 2 * Math.PI * 3.1) * Math.sin(t * 2 * Math.PI * 0.73);
+  return 0.22 + 0.63 * syl * syl;
+};
+const DEV_SHAPE = [0.2, 0.55, 0.8, 0.7, 0.5, 0.42, 0.35, 0.3, 0.24, 0.18, 0.12, 0.08]; // one per orb band (12)
 
-const meterEls = { in: [$('#mIn'), $('#mInDb')], out: [$('#mOut'), $('#mOutDb')], gr: [$('#mGr'), $('#mGrDb')], lufs: [$('#mLufs'), $('#mLufsDb')] };
-function setMeter([bar, text], frac, label) {
-  bar.style.transform = `scaleX(${clamp(frac, 0, 1).toFixed(3)})`;
-  text.textContent = label;
-}
-const dbLabel = (db) => (db < -70 ? '—' : `${Math.round(db)} дБ`.replace('-', '−'));
+// Numbers without units (the units are in each meter's tooltip): a real minus and a decimal comma, «−4,2»
+const num = (x, digits = 0) => {
+  const r = Number(x.toFixed(digits));
+  return `${r < 0 ? '−' : ''}${Math.abs(r).toFixed(digits).replace('.', ',')}`;
+};
+const dbLabel = (db) => (db < -70 ? '—' : num(db));
 
 // Levels reported by the module, refreshed a few times a second while it is in use.
 let moduleLevels = null;
@@ -3739,7 +4614,6 @@ setInterval(async () => {
 
 let lastText = 0;
 let lastFrame = 0;
-let orbSettled = false;
 // Told by the main process. With background throttling off (the audio needs that), Chromium keeps
 // reporting the page as visible in the tray, so document.hidden cannot be trusted.
 let windowVisible = !LAUNCHED_HIDDEN;
@@ -3747,6 +4621,7 @@ let rafId = 0;
 function setWindowVisible(visible) {
   if (visible === windowVisible) return;
   windowVisible = visible;
+  AuraView.visible(visible); // html.asleep pauses every CSS animation in the tray
   cancelAnimationFrame(rafId);
   if (visible) rafId = requestAnimationFrame(frame);
   clearTimeout(parkTimer);
@@ -3891,101 +4766,69 @@ function frame(now) {
   const ease = (a) => 1 - Math.pow(1 - a, k);
   drawSpectrum(now);
   const m = engine.meters();
-  const target = m ? clamp((m.out + 55) / 45, 0, 1) : 0;
+  const devLive = DATA && fixture?.levels && m;
+  const target = devLive ? devVoice(now) : m ? clamp((m.out + 55) / 45, 0, 1) : 0;
   level += (target - level) * ease(target > level ? 0.35 : 0.1);
   energy += ((m ? 1 : 0) - energy) * ease(0.08);
 
-  const wantHue = PRESETS[state.preset]?.hue ?? 212;
+  const wantHue = orbHue();
   const hueGap = (((wantHue - hue) % 360) + 540) % 360 - 180;
   hue += hueGap * ease(0.08);
 
+  const bandEase = ease(calm() ? 0.06 : 0.25); // calm: the spectrum sways the orb slowly, not at speech rate
   for (let b = 0; b < bands.length; b++) {
     let x = 0;
-    if (m) {
+    if (devLive) x = DEV_SHAPE[b] * target;
+    else if (m) {
       for (let i = 0; i < 5; i++) x += m.spectrum[2 + b * 5 + i];
       x /= 5 * 255;
     }
-    bands[b] += (x - bands[b]) * ease(0.25);
+    bands[b] += (x - bands[b]) * bandEase;
   }
-  if (!REDUCED_MOTION) rot += (0.004 + level * 0.012) * k;
-  // Switched off and come to rest: the picture cannot change, so paint it one last time and stop.
-  const settled = !m && energy < 0.003 && level < 0.003 && Math.abs(hueGap) < 0.2;
-  if (!settled || !orbSettled) drawOrb();
-  orbSettled = settled;
+  // Starting or failed to start: the orb stays dark glass
+  const dark = !engine.running && (busy || !!powerError);
+  AuraView.frame(now, { level, energy: dark ? 0 : energy, hue, bands, raw: held, live: !!m });
+  // The inner ring around the orb: the take being recorded (red), auto-setup listening (white), building (a pulse)
+  if (recording) AuraView.progress('rec', recStartedAt ? (now - recStartedAt) / 6000 : 0); // empty until the take starts
+  else if (tuning) AuraView.progress('tune', (now - tuneStartedAt) / 11400);
+  else if (building) AuraView.progress('tune', 1);
+  else AuraView.progress(null);
+  if (take) $('#takeLevel').style.transform = `scaleX(${level.toFixed(3)})`; // «Записи»: the take's level, the orb's own
 
+  lastMeters = null;
   if (m) {
+    metersBlank = false;
     const inFrac = (m.in + 60) / 60;
     const outFrac = (m.out + 60) / 60;
     const grFrac = -m.reduction / 20;
-    const text = now - lastText > 120; // numbers at ~8 fps stay readable
+    const text = now - lastText > 120; // numbers at ~8 fps stay readable; between them the view keeps what it shows
     if (text) lastText = now;
     const mod = sys.installed && !engine.sampleMode ? moduleLevels : null;
     if (mod) {
       // The real numbers from inside the microphone: before the chain, after it, and how hard the compressor works.
-      setMeter(meterEls.in, (mod.in + 60) / 60, text ? dbLabel(mod.in) : meterEls.in[1].textContent);
-      setMeter(meterEls.out, (mod.out + 60) / 60, text ? dbLabel(mod.out) : meterEls.out[1].textContent);
-      setMeter(meterEls.gr, -mod.gr / 20, text ? `${mod.gr.toFixed(1)} дБ` : meterEls.gr[1].textContent);
-      // Loudness as listeners perceive it; the tick on the bar is -18 LUFS, the usual target for voice.
-      setMeter(meterEls.lufs, (mod.lufs + 40) / 30, text ? (mod.lufs < -60 ? '—' : `${Math.round(mod.lufs)} LUFS`) : meterEls.lufs[1].textContent);
+      AuraView.meter('in', (mod.in + 60) / 60, text ? dbLabel(mod.in) : null);
+      AuraView.meter('out', (mod.out + 60) / 60, text ? dbLabel(mod.out) : null);
+      AuraView.meter('gr', -mod.gr / 20, text ? num(mod.gr, 1) : null);
+      // Loudness as listeners perceive it; the mark on the bar is -18 LUFS, the usual target for voice.
+      AuraView.meter('lufs', (mod.lufs + 40) / 30, text ? (mod.lufs < -60 ? '—' : num(mod.lufs)) : null);
+      lastMeters = { lufs: mod.lufs };
     } else {
-      setMeter(meterEls.lufs, 0, '—');
-      setMeter(meterEls.in, inFrac, text ? dbLabel(m.in) : meterEls.in[1].textContent);
-      setMeter(meterEls.out, outFrac, text ? dbLabel(m.out) : meterEls.out[1].textContent);
-      if (sys.installed && !engine.sampleMode) setMeter(meterEls.gr, 0, '—');
-      else setMeter(meterEls.gr, grFrac, text ? `${m.reduction.toFixed(1)} дБ` : meterEls.gr[1].textContent);
+      AuraView.meter('lufs', 0, '—');
+      AuraView.meter('in', inFrac, text ? dbLabel(m.in) : null);
+      AuraView.meter('out', outFrac, text ? dbLabel(m.out) : null);
+      if (sys.installed && !engine.sampleMode) AuraView.meter('gr', 0, '—');
+      else AuraView.meter('gr', grFrac, text ? num(m.reduction, 1) : null);
     }
-  } else if (meterEls.in[1].textContent !== '—') {
-    for (const meter of Object.values(meterEls)) setMeter(meter, 0, '—');
+  } else if (!metersBlank) {
+    for (const name of ['in', 'out', 'gr', 'lufs']) AuraView.meter(name, 0, '—');
+    metersBlank = true;
+  }
+  if (AuraView.isOpen('fine') && now - lastChain > 250) {
+    lastChain = now;
+    renderChain();
   }
 }
 
-function drawOrb() {
-  const W = cv.width;
-  const c = W / 2;
-  const R = W * 0.25 * (1 + level * 0.2);
-  const sat = 8 + 87 * energy;
-  g.clearRect(0, 0, W, W);
-  g.globalCompositeOperation = 'lighter';
-
-  const halo = g.createRadialGradient(c, c, R * 0.5, c, c, W / 2);
-  halo.addColorStop(0, `hsla(${hue}, ${sat}%, 60%, ${0.1 + 0.3 * energy + 0.2 * level})`);
-  halo.addColorStop(1, `hsla(${hue}, ${sat}%, 60%, 0)`);
-  g.fillStyle = halo;
-  g.fillRect(0, 0, W, W);
-
-  for (let k = 0; k < 3; k++) {
-    const r0 = R * (1 + k * 0.07);
-    g.beginPath();
-    for (let i = 0; i <= 120; i++) {
-      const a = (i / 120) * Math.PI * 2;
-      const wob =
-        bands[1 + k] * Math.sin(2 * a + rot * 1.3 + k) +
-        bands[4 + k] * Math.sin(3 * a - rot * 1.7 + k * 2) +
-        bands[8 + k] * Math.sin(5 * a + rot * 2.3 + k * 3);
-      const r = r0 * (1 + 0.24 * wob);
-      const x = c + Math.cos(a) * r;
-      const y = c + Math.sin(a) * r;
-      i ? g.lineTo(x, y) : g.moveTo(x, y);
-    }
-    g.closePath();
-    const h = hue + (k - 1) * 30;
-    const body = g.createRadialGradient(c, c, 0, c, c, r0 * 1.3);
-    body.addColorStop(0, `hsla(${h}, ${sat}%, 72%, ${0.22 + 0.3 * energy})`);
-    body.addColorStop(0.7, `hsla(${h}, ${sat}%, 56%, ${0.14 + 0.2 * energy})`);
-    body.addColorStop(1, `hsla(${h - 20}, ${sat}%, 45%, 0.02)`);
-    g.fillStyle = body;
-    g.fill();
-  }
-
-  // Specular highlight — makes the blob read as a glass sphere.
-  const shine = g.createRadialGradient(c - R * 0.35, c - R * 0.45, 0, c - R * 0.35, c - R * 0.45, R * 0.9);
-  shine.addColorStop(0, `rgba(255, 255, 255, ${0.16 + 0.14 * energy})`);
-  shine.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  g.fillStyle = shine;
-  g.beginPath();
-  g.arc(c, c, R, 0, Math.PI * 2);
-  g.fill();
-}
 
 /* ───────── Launch animation ───────── */
 (function intro() {
@@ -4012,12 +4855,13 @@ function drawOrb() {
     removeEventListener('keydown', finish, true);
     overlay.classList.add('leaving');
     document.body.classList.remove('intro-on');
+    AuraView.birth(); // «Рождение сферы»: the orb grows, the ring fills, the moons fly out
     setTimeout(() => overlay.remove(), 600);
   };
   if (TEST) return finish();
   addEventListener('pointerdown', finish, true);
   addEventListener('keydown', finish, true);
-  setTimeout(finish, REDUCED_MOTION ? 500 : 1450);
+  setTimeout(finish, calm() ? 500 : 1450);
 })();
 
 /* ───────── Boot ───────── */
@@ -4032,12 +4876,29 @@ async function boot() {
     });
     fixture = window.devFixture || null;
     if (fixture) {
-      state.pads = fixture.pads;
+      if (fixture.pads) state.pads = fixture.pads;
       if (fixture.hotkeys) state.hotkeys = fixture.hotkeys;
       if (fixture.sysMessage) sysMessage = fixture.sysMessage;
+      if (fixture.files) recentFiles = fixture.files.map((f) => ({ ...f, at: Date.now() + f.at }));
+      // A named state of the app (dev only): only keys that the re-sync below or the rest of boot renders
+      if (fixture.state) {
+        Object.assign(state, fixture.state);
+        if (fixture.state.preset) selectPreset(state.preset); // its bands and processing, not the dev profile's
+        applyPartySwitch();
+        renderEnhance();
+        renderVoices();
+        $('#mute').checked = state.mute;
+        $('#monitor').checked = state.monitor;
+        $('#auto').checked = state.auto;
+        loudSelect.value = String(state.loud || 0);
+        renderKnobs();
+        $('#selfHear').checked = state.selfHear;
+      }
+      if (fixture.theme) applyHubTheme(fixture.theme); // early, so the end of the intro already sees it
     }
   }
   $('#mute').disabled = true; // until the module is known to be installed
+  renderMuteTitle();
   renderEngine();
   renderPads();
   let savedTab = 'voice';
@@ -4049,6 +4910,7 @@ async function boot() {
   renderGuide();
   syncHotkeys();
   renderPreset();
+  renderOrbHue();
   renderSliders();
   showEqTab(state.eqTab);
   renderFit();
@@ -4085,11 +4947,16 @@ async function boot() {
       $('#mute').checked = state.mute = !state.mute;
       save();
       pushSystem();
+      renderMute();
       reportToTray();
     }
   });
   if (state.on) await setPower(true);
-  if (fixture?.status) setStatus(fixture.status, true);
+  // Dev only: the worst case shows its error the way a failed start does, with «Повторить»
+  if (fixture?.status && !engine.running) {
+    powerError = fixture.status;
+    renderPower();
+  }
 
   if (TEST) {
     setTimeout(() => {

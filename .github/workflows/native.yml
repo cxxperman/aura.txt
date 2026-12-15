@@ -9,7 +9,10 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
+      # All history and tags: the step «Reuse the last release's module» compares this commit with the last release.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       # DeepFilterNet 3: the high-quality noise suppressor, built from its Rust sources as a static library.
       - name: Fetch DeepFilterNet v0.5.6
@@ -41,6 +44,8 @@ jobs:
         run: native/build/Release/dsp_test.exe third_party/dfn/models/DeepFilterNet3_onnx.tar.gz
       - name: Test the effect-slot planner
         run: native/build/Release/fx_test.exe
+      # Everything above is the module's build recipe: «Reuse the last release's module» compares it
+      # with the last release's. Keep the name of the next step, it marks where the recipe ends.
       - name: Stage native binaries
         shell: bash
         run: |
@@ -48,6 +53,97 @@ jobs:
           cp native/build/Release/AuraAPO.dll native/build/Release/AuraSetup.exe native/build/Release/AuraRender.exe native/build/Release/AuraCapture.exe native/build/RNNoise-LICENSE.txt native/bin/
           cp third_party/dfn/models/DeepFilterNet3_onnx.tar.gz native/bin/
           cp third_party/dfn/LICENSE-MIT native/bin/DeepFilterNet-LICENSE.txt
+
+      # Ship the last release's AuraAPO.dll, byte for byte, when nothing that goes into it changed.
+      # Why: the app decides «Модуль нужно обновить» by comparing the AuraAPO.dll it ships with the
+      # installed one (size, then sha256). This build is not byte-for-byte reproducible: a fresh build of
+      # unchanged sources still differs, and every update would ask every user to update the module
+      # (a UAC prompt) for nothing.
+      # The module's inputs, counted generously (a needless new DLL costs one prompt, a missed change
+      # would ship a stale module):
+      #   - every file under native/ except the noise bench (native/bench/): the module's sources, headers
+      #     and apo.def, CMakeLists.txt with the RNNoise pin and the compiler flags;
+      #   - this file above «Stage native binaries» (triggers, runner, DeepFilterNet version, Rust toolchain,
+      #     CMake flags), compared without comments, blank lines and the checkout step.
+      # The last release is the newest v* tag reachable from this commit; its installer comes from that
+      # release (all releases are prereleases, so never releases/latest). Any doubt or error keeps the
+      # freshly built DLL, and this step never fails the job.
+      - name: Reuse the last release's module
+        shell: bash
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e -u -o pipefail
+          dll=native/bin/AuraAPO.dll
+          summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+          sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+          win() { cygpath -m "$1"; } # gh and 7z are Windows programs
+          keep() { # ship the fresh build and stop
+            echo "Keeping the freshly built AuraAPO.dll: $1"
+            echo "  fresh build sha256: $fresh"
+            echo "AuraAPO.dll: freshly built, sha256 \`$fresh\`. $1" >> "$summary"
+            exit 0
+          }
+          keep_warn() { echo "::warning title=AuraAPO.dll::$1 The freshly built module is shipped."; keep "$1"; }
+          work=""
+          trap '[ -n "$work" ] && rm -rf -- "$work"; rm -f -- "$dll.reuse"' EXIT
+          fresh=$(sha "$dll")
+          [ -n "$fresh" ] || keep_warn "$dll is missing."
+
+          tag=$(git tag --merged HEAD --list 'v*' --sort=-v:refname | head -n 1)
+          [ -n "$tag" ] || keep_warn "No release tag (v*) is reachable from this commit."
+          echo "Last release: $tag ($(git rev-parse --short "$tag^{commit}"))"
+
+          inputs=(native ':(exclude)native/bench')
+          git diff --quiet "$tag" HEAD -- "${inputs[@]}"
+          case $? in
+            0) ;;
+            1) keep "native/ changed since $tag: $(git diff --name-only "$tag" HEAD -- "${inputs[@]}" | paste -sd ' ' -)." ;;
+            *) keep_warn "Could not compare native/ with $tag." ;;
+          esac
+          recipe() { # this file above «Stage native binaries», without comments, blank lines and the checkout step
+            git show "$1:.github/workflows/native.yml" | awk '
+              /^[[:space:]]*- name: Stage native binaries[[:space:]]*$/ { found = 1; exit }
+              skip { if (match($0, /[^[:space:]]/) && RSTART > skip) next; skip = 0 }
+              /^[[:space:]]*- uses: actions\/checkout@/ { skip = index($0, "-"); next }
+              /^[[:space:]]*(#|$)/ { next }
+              { sub(/[[:space:]]+$/, ""); print }
+              END { if (!found) exit 3 }'
+          }
+          old=$(recipe "$tag") || keep_warn "Could not read the build steps of $tag."
+          new=$(recipe HEAD) || keep_warn "Could not read the build steps of this commit (the step «Stage native binaries» marks their end)."
+          if [ "$old" != "$new" ]; then
+            diff <(printf '%s\n' "$old") <(printf '%s\n' "$new") | head -n 40
+            keep "The build steps in native.yml changed since $tag."
+          fi
+          echo "Nothing that goes into AuraAPO.dll changed since $tag."
+
+          work=$(mktemp -d) || keep_warn "No temporary folder."
+          installer="Aura-Setup-${tag#v}.exe"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'Aura-Setup-*.exe' --dir "$(win "$work/release")" ||
+            keep_warn "Could not download the installer of $tag."
+          [ -f "$work/release/$installer" ] || keep_warn "The release $tag has no $installer."
+          # electron-builder's NSIS installer keeps the app in $PLUGINSDIR\app-64.7z; native/bin is its
+          # resources\native (package.json, build.extraResources).
+          7z e -y -bd -o"$(win "$work/app")" "$(win "$work/release/$installer")" '$PLUGINSDIR/app-64.7z' > "$work/7z.log" 2>&1 &&
+            7z e -y -bd -o"$(win "$work/module")" "$(win "$work/app/app-64.7z")" 'resources/native/AuraAPO.dll' >> "$work/7z.log" 2>&1 ||
+            { cat "$work/7z.log"; keep_warn "Could not take AuraAPO.dll out of $installer."; }
+          released="$work/module/AuraAPO.dll"
+          [ -s "$released" ] && [ "$(head -c 2 "$released")" = MZ ] || keep_warn "$installer has no usable resources/native/AuraAPO.dll."
+          reused=$(sha "$released")
+          echo "  fresh build sha256: $fresh"
+          echo "  $tag sha256: $reused"
+          if [ "$reused" != "$fresh" ]; then
+            # A copy next to the target, checked, then renamed over it: the DLL is never half-written.
+            cp -f "$released" "$dll.reuse" && [ "$(sha "$dll.reuse")" = "$reused" ] && mv -f "$dll.reuse" "$dll" ||
+              keep_warn "Could not put the $tag module into native/bin."
+            [ "$(sha "$dll")" = "$reused" ] ||
+              { cp -f native/build/Release/AuraAPO.dll "$dll"; keep_warn "native/bin/AuraAPO.dll did not end up as the $tag module; the fresh build was put back."; }
+          fi
+          echo "Shipping the $tag module unchanged: AuraAPO.dll sha256 $reused."
+          echo "AuraAPO.dll: the module of $tag, sha256 \`$reused\` (this run built \`$fresh\`)." >> "$summary"
       - uses: actions/upload-artifact@v4
         with:
           name: aura-native
